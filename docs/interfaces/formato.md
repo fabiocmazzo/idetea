@@ -247,7 +247,7 @@ quando o arquivo muda no disco: dá para regerar e olhar de novo.
   (ou se não der para ler), o motivo aparece no lugar da imagem; o resto do documento continua.
 - Formatos: os da aba de imagem (`png`, `jpg`, `gif`, `webp`, `bmp`, `ico`, `tif`, `tga`, `qoi`). Um GIF mostra o
   primeiro quadro.
-- Nos painéis de plugins as imagens ainda não aparecem (só o aviso).
+- Nos painéis de plugins as imagens aparecem, lidas da pasta do projeto com os mesmos limites. Elas são lidas de novo a cada `set-panel`, mas não quando o arquivo muda no disco.
 
 ## Sprites
 
@@ -268,7 +268,7 @@ quando o arquivo muda no disco: dá para regerar e olhar de novo.
   abre a folha inteira na aba de imagem. Uma revisão nova volta a animar.
 - A folha é relida quando o arquivo muda, e conta nos limites das imagens (os quadros recortados contam de novo
   nos pixels somados).
-- Anima só a interface selecionada no painel. Nos painéis de plugins, o sprite não aparece (só o aviso).
+- Anima só a interface selecionada no painel. Nos painéis de plugins o sprite aparece, mas parado no primeiro quadro: não anima.
 
 ## Sons
 

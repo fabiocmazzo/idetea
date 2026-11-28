@@ -131,6 +131,11 @@ impl PluginExtension {
                 }
                 HostRequest::SetPanel(json) => {
                     let doc = tea_declarative_ui::parse(json.as_bytes(), &Limits::default());
+                    // Imagens e sprites vêm da pasta do projeto, com os mesmos limites da UI dos agentes.
+                    self.media = match &doc {
+                        Ok(d) => tea_declarative_ui::Media::load(&self.root, d, &tea_declarative_ui::MediaLimits::default()),
+                        Err(_) => Default::default(),
+                    };
                     if let Ok(d) = &doc {
                         self.rendered = Rendered::new(d);
                         match &self.doc {
@@ -278,7 +283,7 @@ impl Extension for PluginExtension {
                     out = out.push(text(w).size(12).style(text::warning).width(Fill));
                 }
                 let theme = self.theme.clone().unwrap_or(Theme::Dark);
-                // Imagens nos painéis de plugins ainda não são lidas: aparece o aviso no lugar.
+                // Imagens e o primeiro quadro dos sprites aparecem; som e animação seguem sem suporte (`Playback::unsupported`).
                 out = out.push(
                     tea_declarative_ui::view(doc, &self.state, &self.rendered, &self.media, &tea_declarative_ui::Playback::unsupported(), &theme, false).map(Message::Ui),
                 );
@@ -347,5 +352,51 @@ mod tests {
         assert!(ext.failed.is_some() && ext.instance.is_none());
         assert!(ctx.into_requests().iter().any(|r| matches!(r, tea_core::Request::Notify(_))));
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn panel_images_are_loaded_from_the_project() {
+        let project = std::env::temp_dir().join(format!("idetea-plugins-media-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&project);
+        std::fs::create_dir_all(&project).unwrap();
+        // PNG de 1x1 pixel.
+        let png: &[u8] = &[
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01,
+            0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41,
+            0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00,
+            0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+        std::fs::write(project.join("a.png"), png).unwrap();
+        let panel = |path: &str| {
+            let doc = serde_json::json!({
+                "format": "idetea-ui", "version": 1,
+                "components": [
+                    { "id": "i", "component": "image", "path": path },
+                    { "id": "t", "component": "text", "text": "resto do painel" }
+                ]
+            });
+            HostRequest::SetPanel(doc.to_string())
+        };
+
+        let mut ext = PluginExtension::new(&project.join("p"), Err("sem manifesto".into()));
+        ext.panel = Some(PanelId("plugin.teste"));
+        ext.root = project.clone();
+        let mut ctx = Context::new(&project, None);
+
+        let _ = ext.apply(Ok(vec![panel("a.png")]), &mut ctx);
+        assert!(matches!(ext.media.picture("a.png"), Some(Ok(_))), "a imagem sob a raiz do projeto foi lida");
+        assert!(!shows(&ext, "a.png: loading…"), "sem o aviso de mídia vazia");
+        assert!(shows(&ext, "resto do painel"));
+
+        // Arquivo que falta: o erro no lugar da imagem, o resto do painel segue.
+        let _ = ext.apply(Ok(vec![panel("falta.png")]), &mut ctx);
+        assert!(matches!(ext.media.picture("falta.png"), Some(Err(_))));
+        assert!(!shows(&ext, "falta.png: loading…"));
+        assert!(shows(&ext, "resto do painel"));
+
+        // Documento inválido: a mídia anterior é descartada.
+        let _ = ext.apply(Ok(vec![HostRequest::SetPanel("{".into())]), &mut ctx);
+        assert!(ext.media.picture("falta.png").is_none());
+        let _ = std::fs::remove_dir_all(&project);
     }
 }
