@@ -124,7 +124,7 @@ IDE TEA认定**最好的智能体已经在终端里跑**（Claude Code、Codex�
 ### 相对VS Code、Zed和JetBrains，LSP上的重要缺口
 1. ~~没有Code Actions / 快速修复（`Ctrl+.` / LSP的灯泡）~~：**已完成**。`Ctrl+.`列出服务器针对错误或选区提供的修复和重构（缺少的import、生成函数、提取变量）。
 2. ~~没有Inlay Hints~~ —— **已完成：**变量推断出的类型和调用中的参数名以灰色显示在代码里；`Ctrl+Alt+I`开关它们。
-3. ~~没有LSP的Semantic Tokens~~ —— **已完成：**参数、字段和函数调用在语法之上使用主题的颜色，默认开启（`[lsp] semantic_tokens`）。默认主题下调用的差别很细微；可变变量只有在主题为它定义了专门颜色时才会变色。
+3. ~~没有LSP的Semantic Tokens~~ —— **已完成：**参数、字段、函数调用、类型、模块和可变变量在语法之上有自己的颜色，默认开启（`[lsp] semantic_tokens`）。主题不区分它们时，IDE使用自己的颜色。
 
 ---
 

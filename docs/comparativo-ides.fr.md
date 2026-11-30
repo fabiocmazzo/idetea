@@ -125,7 +125,7 @@ IDE TEA part du principe que **les meilleurs agents tournent déjà dans le term
 ### Lacunes importantes de LSP face à VS Code, Zed et JetBrains
 1. ~~Pas de Code Actions / Quick Fixes (`Ctrl+.` / ampoule du LSP)~~ — **fait :** `Ctrl+.` liste les corrections et refactorisations du serveur pour l'erreur ou la sélection (import manquant, générer une fonction, extraire une variable).
 2. ~~Pas d'Inlay Hints~~ — **fait :** le type déduit des variables et le nom des paramètres apparaissent en gris dans le code ; `Ctrl+Alt+I` les active et les désactive.
-3. ~~Pas de Semantic Tokens du LSP~~ — **fait :** les paramètres, les champs et les appels de fonction prennent la couleur du thème par-dessus la grammaire, activé par défaut (`[lsp] semantic_tokens`). Avec le thème par défaut, la différence sur les appels est subtile, et une variable mutable ne change de couleur que dans un thème qui en a une pour elle.
+3. ~~Pas de Semantic Tokens du LSP~~ — **fait :** les paramètres, les champs, les appels de fonction, les types, les modules et les variables mutables ont leur propre couleur par-dessus la grammaire, activé par défaut (`[lsp] semantic_tokens`). Quand le thème ne les distingue pas, l'IDE utilise ses propres couleurs.
 
 ---
 

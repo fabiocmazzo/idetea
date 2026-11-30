@@ -186,3 +186,8 @@ gramática não reconhece (um `Foo` usado como valor) e em linguagens com gramá
   com a cor da gramática. Um tema de sintaxe com mais contraste fica para outra RFC.
 - **2026-11-17, upstream:** PR [#48](https://github.com/LuDog71FR/iced-code-editor/pull/48) (em cima do #46); a IDE
   usa o fork em `cf623d8` (`idetea-main`).
+- **2026-11-30, cores de reserva (#39, issue #10):** quando o tema não diferencia, a IDE dá cor própria
+  (`contrast_fallback`, uma paleta para o tema escuro e outra para o claro) à variável mutável (se o tema a pinta
+  igual a `variable.other.readwrite`), a tipos e módulos (se o tema não tem cor para eles) e à chamada de função (se
+  a cor do tema fica a menos de 0,25, em distância RGB, da de `entity.name`). Um tema que já distingue esses escopos
+  fica como está. Isso revê a decisão 3, que dava cor à variável mutável só quando o tema tinha uma.

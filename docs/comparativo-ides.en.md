@@ -125,7 +125,7 @@ IDE TEA assumes that **the best agents already run in the terminal** (Claude Cod
 ### Important LSP gaps compared to VS Code, Zed and JetBrains
 1. ~~No Code Actions / Quick Fixes (`Ctrl+.` / LSP light bulb)~~ — **done:** `Ctrl+.` lists the server's fixes and refactorings for the error or selection (missing import, generate function, extract variable).
 2. ~~No Inlay Hints~~ — **done:** the inferred type of variables and parameter names appear in gray inside the code; `Ctrl+Alt+I` toggles them.
-3. ~~No LSP Semantic Tokens~~ — **done:** parameters, fields and function calls get the theme's color on top of the grammar, on by default (`[lsp] semantic_tokens`). With the default theme the difference in calls is subtle, and mutable variables only change color in a theme that has its own color for them.
+3. ~~No LSP Semantic Tokens~~ — **done:** parameters, fields, function calls, types, modules and mutable variables get their own color on top of the grammar, on by default (`[lsp] semantic_tokens`). When the theme does not set them apart, the IDE uses its own colors.
 
 ---
 
