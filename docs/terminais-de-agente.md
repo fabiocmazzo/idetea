@@ -39,7 +39,7 @@ aba lista todos, cada um inteiro e com os seus botões, e em cima **Permitir tod
 clique leva as cópias que estavam na tela: um pedido regravado depois, ou um que chegou depois, fica esperando. Cada
 pedido permitido roda na sua aba, e o ponto da aba mostra o fim e o código.
 
-Não há lista de comandos permitidos: todo pedido é confirmado (decisão da RFC 0005).
+Fora da lista `[agents] allow` do seu config (ver [Comandos que rodam sem confirmar](#comandos-que-rodam-sem-confirmar)), todo pedido é confirmado.
 
 ## Status
 
