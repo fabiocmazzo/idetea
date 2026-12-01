@@ -299,6 +299,21 @@ terminal entre duas IDEs abertas ao mesmo tempo (a segunda vê "aberto em outra 
 3. Agentes e tarefas no host, reconexão sozinha na abertura, lista de órfãos.
 4. `persist` ligado por padrão, se o uso confirmar; `idetea status`.
 
+**Andamento do M3.**
+
+- **2026-12-01, etapa 1:** crate `tea-pty-host` e `idetea pty-host [--socket <caminho>]` (Linux e macOS; no Windows
+  diz que ainda não existe). Como proposto, com estas escolhas:
+  - O "socket de dados por terminal" é uma conexão nova ao mesmo socket: depois de um `attach` respondido, ela passa
+    a levar os bytes crus. Os pedidos (`hello`, `spawn`, `list`, `resize`, `kill`) vão em outra conexão.
+  - O guardado e a saída ao vivo saem sob a mesma trava, então religar não perde nem repete bytes.
+  - Um terminal tem uma conexão ligada por vez; outro `attach` recebe "ligado em outra janela", a não ser com
+    `steal`.
+  - Um programa que termina fica na lista com o código e o guardado, até um `kill`.
+  - O host sai 10 s depois de ficar sem terminal rodando e sem conexão, e apaga o socket se ainda for o dele.
+  - Testes: um shell desligado e religado (com o que saiu no meio), `resize` visto pelo `stty size`, `steal`,
+    `kill`, um programa que sai com código 3, um segundo host recusado e a pasta do socket fechada em 0700.
+  - **Ainda não:** o `persist_days` (encerrar depois de 7 dias sem IDE) e a IDE usar o host (etapa 2).
+
 ## O que fica de fora
 
 - ACP, ou qualquer chat próprio que fale com modelos (ADR 0003, RFC 0012 opção A).

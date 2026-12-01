@@ -5662,6 +5662,7 @@ dependencies = [
  "tea-ext-ui",
  "tea-lsp",
  "tea-plugins",
+ "tea-pty-host",
  "tea-skills",
  "toml 1.1.8+spec-1.1.0",
 ]
@@ -5873,6 +5874,15 @@ dependencies = [
  "toml 1.1.8+spec-1.1.0",
  "wasmtime",
  "wasmtime-wasi",
+]
+
+[[package]]
+name = "tea-pty-host"
+version = "0.23.0"
+dependencies = [
+ "alacritty_terminal",
+ "libc",
+ "serde_json",
 ]
 
 [[package]]

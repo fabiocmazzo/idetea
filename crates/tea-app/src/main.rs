@@ -170,6 +170,7 @@ fn main() -> iced::Result {
             cli_language(&cwd);
             std::process::exit(tea_skills::run(&args, &cwd));
         }
+        cli::Cli::PtyHost(args) => std::process::exit(tea_pty_host::run(&args)),
         cli::Cli::Mascot(args) => {
             cli_language(&cwd);
             std::process::exit(mascot::run_cli(&args, &cwd));
