@@ -183,6 +183,11 @@ Tutto sono file in chiaro nella cartella `.idetea/` del progetto, così qualsias
   chiusura della scheda se è pulito; il ramo resta). `[agents] default` viene per primo. I lanciatori valgono solo
   nella tua config utente. Se `AGENTS.md`/`CLAUDE.md` non ha le istruzioni di questo IDE, chiede prima: scriverle,
   solo aprire, o non chiedere più in questo progetto.
+- **Messaggio iniziale** (RFC 0030): la prima volta che ogni agente si apre dal lanciatore in un progetto con le
+  istruzioni del pannello, inizia con un breve messaggio che gli chiede di usare il pannello Interfacce e di
+  confermare lì che è pronto. Va come argomento (`claude "…"`, `codex "…"`, `opencode --prompt "…"`,
+  `gemini -i "…"`) o con il `prompt = "x --ask {}"` di un lanciatore; altrimenti viene incollato senza Invio. Mai su
+  una conversazione ripresa. `[agents] first_message` cambia il testo (`""` lo spegne); "Agenti: invia il messaggio iniziale alla prossima apertura" azzera.
 - **Inviare il contesto all'agente** (`Ctrl+L` nell'editor): la posizione del cursore (o la selezione, con il testo
   in un blocco di codice) e i problemi di quelle righe, incollati nella scheda dell'agente sullo schermo o
   nell'ultima usata, senza inviarli. Senza scheda di agente, si apre prima il lanciatore. Un clic destro nel pannello

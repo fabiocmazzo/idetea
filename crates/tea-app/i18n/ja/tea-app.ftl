@@ -816,6 +816,7 @@ agent-usage =
 agent-not-found = その名前のエージェントはありません: { $name } (idetea agent --list で使えるものを表示)
 agent-bad-arg = 無効な引数: { $arg }
 cmd-agents-send-context = エージェント: 場所と選択部分を送る
+cmd-agents-reset-intro = エージェント: 次に開くときに最初のメッセージを送る
 agents-send-nothing = 送るものがありません。ファイルを開くか、テキストを選択してください。
 agents-send-too-big = 選択部分が大きすぎます。テキストなしで場所だけを送りました。
 launcher-placeholder = エージェントを起動…
@@ -830,6 +831,8 @@ launcher-teach-open = 起動だけ
 launcher-teach-skip = このプロジェクトでは聞かない
 launcher-teach-done = 手順を { $files } に書きました。
 launcher-teach-failed = 手順を書けませんでした: { $error }
+launcher-intro-reset = 次にランチャーから各エージェントを開いたとき、最初のメッセージがもう一度送られます。
+agent-first-message = あなたは TEA IDE のターミナルで動いています。このプロジェクトの CLAUDE.md/AGENTS.md にある Interfaces パネルの指示に従ってください。これからは、質問と手動テストの受け渡しをパネルで行います (idetea ask)。まず、準備ができたことをパネルで確認し、プロジェクトについて分かったことを 1 行で伝えてください。
 welcome-launch-agent = エージェントを起動
 
 cmd-lsp-code-actions = LSP: コード アクション (クイック修正、リファクタリング)…

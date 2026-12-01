@@ -46,6 +46,52 @@ pub fn with_new_session(command: &str) -> Option<(String, String)> {
     Some((format!("{} --session-id {id}", command.trim()), id))
 }
 
+/// Quem já recebeu a mensagem inicial num projeto (RFC 0030): o binário de um agente conhecido (`claude`), senão o
+/// nome do lançador. Dois lançadores do Claude contam como um só.
+pub fn intro_key(name: &str, command: &str) -> String {
+    let bin = binary(command);
+    if KNOWN.iter().any(|(b, _)| *b == bin) { bin.to_string() } else { name.trim().to_string() }
+}
+
+/// Um argumento só para o shell que roda o comando do agente: entre aspas simples no `sh`; no `cmd.exe` do Windows,
+/// entre aspas duplas, sem `"` e `%` dentro (que o `cmd` interpretaria) e sem quebras de linha.
+pub fn shell_word(text: &str) -> String {
+    if cfg!(windows) {
+        let clean: String = text.chars().map(|c| match c {
+            '"' => '\'',
+            '%' | '\n' | '\r' => ' ',
+            c => c,
+        }).collect();
+        format!("\"{clean}\"")
+    } else {
+        format!("'{}'", text.replace('\'', r"'\''"))
+    }
+}
+
+/// O comando que abre o agente já com a mensagem inicial (RFC 0030). `prompt`: o de um lançador próprio, com `{}`
+/// no lugar da mensagem; senão, o jeito de cada agente conhecido. `None`: não dá por argumento (o Aider, um
+/// lançador sem `prompt`, um comando que já escolhe a conversa ou roda sem ela); aí a mensagem é colada.
+pub fn with_message(command: &str, text: &str, prompt: Option<&str>) -> Option<String> {
+    if let Some(template) = prompt.filter(|p| p.contains("{}")) {
+        return Some(template.trim().replace("{}", &shell_word(text)));
+    }
+    // O `--session-id` que a IDE põe abre uma conversa nova: a mensagem vai. Retomar ou rodar sem conversa, não.
+    let resumes = command.split_whitespace().skip(1).any(|w| {
+        matches!(w, "-r" | "-c" | "-p" | "--resume" | "--continue" | "--print" | "resume") || w.starts_with("--resume=")
+    });
+    if resumes {
+        return None;
+    }
+    let command = command.trim();
+    let word = shell_word(text);
+    match binary(command) {
+        "claude" | "codex" | "cursor-agent" => Some(format!("{command} {word}")),
+        "opencode" => Some(format!("{command} --prompt {word}")),
+        "gemini" => Some(format!("{command} -i {word}")),
+        _ => None,
+    }
+}
+
 /// O comando que retoma a conversa de um agente aberto pelo lançador `name` com `command`: o `resume` desse
 /// lançador, se houver; senão, o que a IDE sabe de Claude Code e Codex ([`resume_command`]). O lançador é achado
 /// pelo nome e pelo comando juntos (dois lançadores podem ter o mesmo comando); sem um com esse nome, pelo comando.
@@ -138,6 +184,27 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_first_message_goes_as_each_agent_takes_it() {
+        let msg = "Use o painel; it's fine";
+        let q = shell_word(msg);
+        if !cfg!(windows) {
+            assert_eq!(q, r"'Use o painel; it'\''s fine'");
+        }
+        assert_eq!(with_message("claude --session-id 1", msg, None), Some(format!("claude --session-id 1 {q}")));
+        assert_eq!(with_message("/usr/bin/codex", msg, None), Some(format!("/usr/bin/codex {q}")));
+        assert_eq!(with_message("opencode", msg, None), Some(format!("opencode --prompt {q}")));
+        assert_eq!(with_message("gemini", msg, None), Some(format!("gemini -i {q}")));
+        assert_eq!(with_message("aider", msg, None), None, "o --message do Aider roda uma vez e sai");
+        assert_eq!(with_message("meu-agente", msg, None), None);
+        assert_eq!(with_message("claude --continue", msg, None), None, "já escolhe a conversa");
+        assert_eq!(with_message("claude -p", msg, None), None, "roda sem conversa");
+        assert_eq!(with_message("meu-agente", msg, Some("meu-agente --ask {}")), Some(format!("meu-agente --ask {q}")));
+        assert_eq!(with_message("meu-agente", msg, Some("meu-agente --ask")), None, "sem {{}} não serve");
+        assert_eq!(intro_key("Claude (Opus)", "claude --model opus"), "claude");
+        assert_eq!(intro_key(" Meu ", "meu-agente"), "Meu");
+    }
 
     #[test]
     fn claude_gets_a_session_id_and_resumes_it() {

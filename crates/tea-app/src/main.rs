@@ -434,6 +434,7 @@ const CORE_COMMANDS: &[(&str, &str)] = &[
     ("tasks.test_here", "cmd-tasks-test-here"),
     ("agents.launch", "cmd-agents-launch"),
     ("agents.send_context", "cmd-agents-send-context"),
+    ("agents.reset_intro", "cmd-agents-reset-intro"),
     ("mascot.toggle", "cmd-mascot-toggle"),
     ("app.restart", "cmd-app-restart"),
     ("app.quit", "cmd-app-quit"),
@@ -3183,6 +3184,10 @@ impl App {
             "tasks.run" => self.open_tasks(),
             "agents.launch" => self.open_launcher(),
             "agents.send_context" => self.send_context(),
+            "agents.reset_intro" => {
+                launcher::Greeted::forget(&self.root);
+                self.notify(fl!("launcher-intro-reset"))
+            }
             "tasks.rerun" => match self.last_task.clone() {
                 Some(task) => self.run_task(task),
                 None => self.open_tasks(),
@@ -4173,7 +4178,38 @@ impl App {
             Some(branch) => format!("{} · {branch}", l.name),
             None => l.name.clone(),
         };
-        self.broadcast(CoreEvent::LaunchAgent { title, command: l.command, worktree })
+        let intro = self.intro_for(&l);
+        self.broadcast(CoreEvent::LaunchAgent { title, command: l.command, worktree, intro })
+    }
+
+    /// A mensagem inicial (RFC 0030): na primeira vez deste agente neste projeto, e só se o projeto tem as instruções
+    /// do painel. O agente fica marcado na hora; "Agentes: mandar a mensagem inicial de novo" esquece a marca.
+    fn intro_for(&self, l: &launcher::Launcher) -> Option<tea_core::Intro> {
+        if !self.agents_have_instructions() {
+            return None;
+        }
+        let text = launcher::intro_text(self.config.agents.first_message.as_deref(), || fl!("agent-first-message"))?;
+        let key = tea_core::coding_agents::intro_key(&l.name, &l.command);
+        let mut greeted = launcher::Greeted::load(&self.root);
+        if greeted.greeted.contains(&key) {
+            return None;
+        }
+        greeted.greeted.push(key);
+        greeted.save(&self.root);
+        Some(tea_core::Intro { text, prompt: l.prompt.clone() })
+    }
+
+    /// O `AGENTS.md`/`CLAUDE.md` têm as instruções do painel (desta versão ou de uma IDE mais nova).
+    #[cfg(feature = "ext-ui")]
+    fn agents_have_instructions(&self) -> bool {
+        use tea_ext_ui::teach;
+        teach::plan(&self.root, teach::INSTRUCTIONS).is_ok_and(|plan| plan.iter().all(|c| c.newer.is_some()))
+    }
+
+    /// Sem a extensão Interfaces, não há painel para a mensagem apontar.
+    #[cfg(not(feature = "ext-ui"))]
+    fn agents_have_instructions(&self) -> bool {
+        false
     }
 
     /// `Ctrl+L`: o lugar do cursor (ou da seleção, com o trecho) e os diagnósticos dessas linhas, para a aba de

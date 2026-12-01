@@ -154,6 +154,32 @@ Com `[terminal] keep_scrollback = true`, as últimas 2 000 linhas de cada aba s�
 projeto, só o usuário lê) e aparecem uma vez acima do prompt novo. Desligado por padrão: o terminal tem senhas e
 tokens.
 
+## A mensagem inicial
+
+Desde a 0.23.0 ([RFC 0030](rfc/0030-mensagem-inicial-do-agente.md)). Na primeira vez de cada agente num projeto
+que tem as instruções do painel no `AGENTS.md`/`CLAUDE.md`, o lançador (`Ctrl+Shift+A`) abre o agente com uma
+mensagem curta: seguir as instruções do painel, perguntar e entregar testes por ele, e confirmar por lá que está
+pronto.
+
+- Vai como argumento: `claude "…"`, `codex "…"`, `cursor-agent "…"`, `opencode --prompt "…"`, `gemini -i "…"`. Um
+  lançador próprio diz como, com `{}` no lugar da mensagem:
+
+  ```toml
+  [agents.launchers]
+  "Outro" = { command = "outro", prompt = "outro --ask {}" }
+  ```
+
+- Sem jeito de passar por argumento (o Aider, um lançador sem `prompt`), a mensagem é colada quando a aba fica
+  quieta, **sem Enter**: você confere e envia.
+- A primeira linha da aba diz que a mensagem foi. O comando guardado para retomar fica sem ela, e uma conversa
+  retomada nunca a recebe. Terminais pedidos por agentes (`idetea run`, `idetea agent`) também não.
+- Quem já recebeu fica em `$XDG_STATE_HOME/idetea/agents-intro/` (fora do projeto), pelo binário (`claude`) ou pelo
+  nome do lançador. "Agentes: mandar a mensagem inicial na próxima vez que abrir" esquece todos neste projeto.
+- `[agents] first_message = "…"` no config do usuário troca o texto; `""` desliga. Como todo o `[agents]`, no config
+  do projeto ele é ignorado.
+- Sem as instruções no projeto, a mensagem não vai. O lançador já pergunta antes se grava as instruções
+  (*Gravar e abrir*); com elas gravadas, a mensagem vai junto.
+
 ## Comandos que rodam sem confirmar
 
 No config **do usuário** (`~/.config/idetea/config.toml`), uma lista de comandos que não precisam de confirmação:

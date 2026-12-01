@@ -93,3 +93,5 @@ terminal-resume-new = new conversation
 terminal-resume-failed = Could not resume the conversation of { $title } (code { $code }). Start a new one with "Agents: launch…" (Ctrl+Shift+A).
 terminal-previous-session = — previous session, { $when } —
 agent-request-ignored = Fields this version doesn't know (ignored): { $fields }
+agent-intro-sent = First message sent to the agent (its first time in this project). Change the text in [agents] first_message.
+agent-intro-pasted = First message pasted into the agent, without Enter (its first time in this project): check it and send it. Change the text in [agents] first_message.

@@ -89,3 +89,5 @@ terminal-resume-new = 新しい会話
 terminal-resume-failed = { $title } の会話を再開できませんでした (コード { $code })。「エージェント: 起動…」(Ctrl+Shift+A) から新しい会話を始めてください。
 terminal-previous-session = — 前回のセッション、{ $when } —
 agent-request-ignored = このバージョンが知らないフィールド (無視): { $fields }
+agent-intro-sent = 最初のメッセージをエージェントに送りました (このプロジェクトで初めて)。文面は [agents] first_message で変えられます。
+agent-intro-pasted = 最初のメッセージをエージェントに貼り付けました。Enter は押していません (このプロジェクトで初めて)。確認して送ってください。文面は [agents] first_message で変えられます。

@@ -208,6 +208,11 @@ et `CLAUDE.md`.
   la fermeture de l'onglet s'il est propre ; la branche reste). `[agents] default` vient en premier. Les lanceurs ne
   comptent que dans votre config utilisateur. Si `AGENTS.md`/`CLAUDE.md` n'a pas les instructions de cet IDE, il
   demande d'abord : les écrire, juste ouvrir, ou ne plus demander dans ce projet.
+- **Message initial** (RFC 0030) : la première fois que chaque agent s'ouvre depuis le lanceur dans un projet qui a
+  les instructions du panneau, il commence par un court message qui lui demande d'utiliser le panneau Interfaces et
+  d'y confirmer qu'il est prêt. Il part en argument (`claude "…"`, `codex "…"`, `opencode --prompt "…"`,
+  `gemini -i "…"`) ou par le `prompt = "x --ask {}"` d'un lanceur ; sinon il est collé sans Entrée. Jamais sur une
+  conversation reprise. `[agents] first_message` change le texte (`""` le coupe) ; « Agents : envoyer le message initial à la prochaine ouverture » remet à zéro.
 - **Envoyer le contexte à l'agent** (`Ctrl+L` dans l'éditeur) : l'emplacement du curseur (ou la sélection, avec le
   texte dans un bloc de code) et les problèmes de ces lignes, collés dans l'onglet d'agent à l'écran ou le dernier
   utilisé, sans être envoyés. Sans onglet d'agent, le lanceur s'ouvre d'abord. Un clic droit dans le panneau des

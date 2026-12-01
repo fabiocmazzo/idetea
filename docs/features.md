@@ -175,6 +175,11 @@ All of it is plain files in the project's `.idetea/` folder, so any agent that r
   clean; the branch stays). `[agents] default` comes first. Launchers only count in your user config. If
   `AGENTS.md`/`CLAUDE.md` lacks this IDE's instructions, it asks first: write them, just open, or don't ask again
   in this project.
+- **First message** (RFC 0030): the first time each agent opens from the launcher in a project with the panel
+  instructions, it starts with a short message asking it to use the Interfaces panel and confirm there that it is
+  ready. It goes as an argument (`claude "…"`, `codex "…"`, `opencode --prompt "…"`, `gemini -i "…"`), or a launcher's
+  `prompt = "x --ask {}"`; otherwise it is pasted without Enter. Never on a resumed conversation. `[agents]
+  first_message` changes the text (`""` turns it off); "Agents: send the first message the next time they open" resets it.
 - **Send context to the agent** (`Ctrl+L` in the editor): the cursor location (or the selection, with the text in
   a code block) and the problems on those lines, pasted into the agent tab on screen or the last one used, not sent.
   With no agent tab, it opens the launcher first. A right click in the Problems panel sends one problem.
