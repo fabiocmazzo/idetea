@@ -1,6 +1,7 @@
 # RFC 0024 — Terminais de agente: muitos, eficientes e retomáveis
 
-- **Status:** aprovada no painel em 2026-11-23: M1 e M2 nesta versão, M3 depois do uso. Base: `main` em `2e08d33`
+- **Status:** aprovada no painel em 2026-11-23: M1 e M2 nesta versão, M3 depois do uso. Desenho do M3 aprovado em
+  2026-12-01. Base: `main` em `2e08d33`
   (ACP revertido).
 - **Substitui:** as RFCs 0022 (cliente ACP) e 0023 (acabamento da sessão ACP), que entraram na `main` em `7ba0695`
   e `bb25311` e saíram no revert `2e08d33`. A decisão está na [ADR 0003](../decisions/0003-agentes-no-terminal-sem-acp.md).
@@ -235,6 +236,68 @@ IDE fecha, trava ou é reinstalada.
 só para servidores e builds longos, e talvez nem precise. Se for feito: o host sai sozinho quando não sobra nenhum
 PTY; a IDE lista os órfãos na abertura ("2 terminais de uma sessão anterior continuam rodando: reconectar /
 encerrar"); o `idetea status` mostra quais estão vivos.
+
+### Desenho do M3 (aprovado no painel em 2026-12-01)
+
+Decisões: **todos os terminais** (shells, tarefas e agentes) sobrevivem quando a IDE fecha; um terminal ainda vivo
+**reconecta sozinho** na mesma aba ao reabrir o projeto (pergunta só pelos órfãos); um terminal sem nenhuma IDE
+ligada é encerrado depois de **7 dias** (`[terminal] persist_days`).
+
+Depois de uma semana de M2, o pedido continua: um build, um servidor ou um agente no meio de um turno não deveriam
+morrer quando a IDE fecha ou é reinstalada. Segue a opção C.
+
+**O processo.** `idetea pty-host` é o mesmo binário, num modo à parte, um por usuário. A IDE o inicia na primeira
+vez que precisa, desligado do grupo de processos dela (`setsid`), para que fechar a IDE não o leve junto. Ele:
+
+- abre os PTYs com o mesmo `alacritty_terminal::tty::new` que a IDE usa hoje (mesmo shell, ambiente e `cwd`);
+- guarda, por terminal, um buffer circular da saída crua (padrão 2 MB, só em memória, nunca em disco);
+- sai sozinho quando não sobra nenhum PTY e nenhuma IDE ligada;
+- escuta em `$XDG_RUNTIME_DIR/idetea/pty-host.sock` (pasta 0700; sem `XDG_RUNTIME_DIR`, em
+  `/tmp/idetea-<uid>/`, 0700) e confere o uid de quem conecta (`SO_PEERCRED` no Linux, `getpeereid` no macOS).
+
+**O protocolo.** Um socket de controle com uma linha JSON por mensagem: `spawn` (programa, argumentos, `cwd`,
+ambiente, tamanho, projeto) → `id`; `attach id`; `resize`; `kill`; `list` (id, projeto, comando, pid, vivo ou com o
+código de saída). E um socket de dados por terminal ligado, com os bytes crus nos dois sentidos. Separar os dois
+deixa o leitor do alacritty ler os bytes como de um PTY, sem desmontar quadros.
+
+**No `iced_term`.** **[Fato]** O `EventLoop` do alacritty é genérico: `T: EventedPty + OnResize`
+(`event_loop.rs` 0.25.1). Um `RemotePty` em cima do socket de dados implementa esses traços: `reader` e `writer`
+são o socket, `register` registra o fd dele, `on_resize` manda `resize` pelo controle, e `next_child_event` lê o
+fim que o host avisa. Não precisa de fork do alacritty, só uma escolha no `Backend::new` do `iced_term`
+(`tty::new` local ou `RemotePty`), anotada no `UPSTREAM.md`.
+
+**Ao reconectar.** O buffer do host vai pelo `preamble` que o M2 já usa (o parser lê os bytes antes do laço; o
+programa não os recebe de novo), e depois os bytes ao vivo. Programas de tela cheia (vim, htop, o próprio Claude
+Code) ganham um `resize` logo depois, para se redesenharem inteiros.
+
+**Na IDE.**
+
+- As abas salvas (M2) ganham o `id` do host. Ao abrir o projeto, uma aba cujo terminal ainda está vivo **se
+  reconecta sozinha**, sem perguntar. Uma que morreu cai na retomada do M2 (agente) ou some (shell).
+- Terminais vivos de um projeto que nenhuma IDE abriu aparecem na abertura: "2 terminais de uma sessão anterior
+  continuam rodando: reconectar / encerrar".
+- Fechar a aba encerra o terminal, como hoje. Fechar a **IDE** deixa os terminais vivos.
+- `idetea status` lista os terminais vivos do projeto.
+- `[terminal] persist` liga e desliga. Desligado, a IDE abre os PTYs como hoje.
+
+**Fora, no começo:** Windows (ConPTY e named pipes, depois de testar); reconectar de outra máquina; dividir um
+terminal entre duas IDEs abertas ao mesmo tempo (a segunda vê "aberto em outra janela").
+
+**Riscos.**
+
+- **Órfãos:** um shell esquecido roda para sempre. A abertura lista os órfãos, e o host encerra um terminal sem
+  IDE ligada há mais de `[terminal] persist_days` (padrão 7).
+- **Atualizar a IDE:** um host de uma versão antiga continua rodando. O protocolo leva a versão; uma IDE nova fala
+  com um host velho enquanto o protocolo for o mesmo, e senão avisa e abre os terminais novos num host novo.
+- **Segredos:** o buffer guarda o que passou na tela, como o item 7. Fica só na memória do host, de um usuário só.
+
+**Etapas.**
+
+1. `idetea pty-host` com `spawn`, `attach`, `resize`, `kill` e `list`, e testes que abrem um shell, desligam e
+   religam.
+2. `RemotePty` no `iced_term` e `[terminal] persist` (desligado por padrão), primeiro só para os shells.
+3. Agentes e tarefas no host, reconexão sozinha na abertura, lista de órfãos.
+4. `persist` ligado por padrão, se o uso confirmar; `idetea status`.
 
 ## O que fica de fora
 
