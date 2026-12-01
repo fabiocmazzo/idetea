@@ -93,3 +93,5 @@ terminal-resume-new = neues Gespräch
 terminal-resume-failed = Das Gespräch von { $title } ließ sich nicht fortsetzen (Code { $code }). Starte ein neues mit „Agenten: starten…“ (Ctrl+Shift+A).
 terminal-previous-session = — vorherige Sitzung, { $when } —
 agent-request-ignored = Felder, die diese Version nicht kennt (ignoriert): { $fields }
+agent-intro-sent = Erste Nachricht an den Agenten gesendet (sein erstes Mal in diesem Projekt). Den Text ändern Sie in [agents] first_message.
+agent-intro-pasted = Erste Nachricht in den Agenten eingefügt, ohne Enter (sein erstes Mal in diesem Projekt): prüfen und senden Sie sie. Den Text ändern Sie in [agents] first_message.

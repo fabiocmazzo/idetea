@@ -91,3 +91,5 @@ terminal-resume-new = 新对话
 terminal-resume-failed = 无法恢复 { $title } 的对话（代码 { $code }）。请用“智能体: 启动…”（Ctrl+Shift+A）开始新的对话。
 terminal-previous-session = — 上次会话，{ $when } —
 agent-request-ignored = 此版本不认识的字段（已忽略）：{ $fields }
+agent-intro-sent = 已向智能体发送初始消息（它在此项目中的第一次）。可在 [agents] first_message 中修改文字。
+agent-intro-pasted = 已把初始消息粘贴到智能体，未按Enter（它在此项目中的第一次）：请检查后发送。可在 [agents] first_message 中修改文字。

@@ -1,6 +1,7 @@
 # RFC 0030 — A mensagem inicial do agente
 
-- **Status:** aprovada no painel em 2026-12-01; ver [Decisões](#decisões).
+- **Status:** aprovada no painel em 2026-12-01; ver [Decisões](#decisões). **Implementada** (ver
+  [Andamento](#andamento)).
 - **Continua:** [RFC 0016](0016-lancador-de-agentes-e-memoria-do-projeto.md) (o lançador) e
   [RFC 0024](0024-terminais-de-agente-muitos-e-retomaveis.md) (retomar a conversa).
 
@@ -39,7 +40,7 @@ A mensagem não vai:
 - ao **retomar** uma conversa (o agente já passou por ela);
 - nos terminais que **outro agente pede** (`idetea run`, `idetea agent`): quem pede escreve o próprio comando.
 
-Uma entrada na paleta, "Agentes: mandar a mensagem inicial de novo", esquece essa marca para o projeto.
+Uma entrada na paleta, "Agentes: mandar a mensagem inicial na próxima vez que abrir", esquece essa marca para o projeto.
 
 ### 2. Como: como argumento do comando
 
@@ -118,3 +119,17 @@ Aprovadas no painel em 2026-12-01:
 2. **Como:** como argumento do comando; colar sem Enter quando o agente não aceita argumento.
 3. **Projeto sem instruções:** o aviso no lançador, com o botão **Ensinar e abrir**.
 4. **Texto:** o padrão proposto em [O texto](#3-o-texto).
+
+## Andamento
+
+**2026-12-01:** implementada.
+
+- `tea_core::coding_agents::{with_message, shell_word, intro_key}`, com testes; `CoreEvent::LaunchAgent` ganhou
+  `intro: Option<Intro>`. A extensão do terminal roda o comando com a mensagem, mas guarda na aba o comando sem ela
+  (a retomada usa esse).
+- **O item 4 já existia:** o lançador perguntava antes se gravava as instruções (*Gravar e abrir*, *Só abrir*, *Não
+  perguntar neste projeto*). Ficou como estava; a mensagem só vai quando as instruções estão no projeto (desta
+  versão ou de uma IDE mais nova).
+- No Windows a mensagem vai entre aspas duplas para o `cmd.exe`, sem `"`, `%` e quebras de linha.
+- **Ficou de fora:** o aviso quando um agente sai com erro logo depois de receber a mensagem (o risco de mudança na
+  linha de comando dos agentes). A primeira linha da aba mostra o comando inteiro que rodou.

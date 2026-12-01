@@ -629,6 +629,27 @@ impl TerminalExtension {
     /// trás (ninguém precisa confirmar, foi a própria pessoa). Com worktree, roda na cópia do repositório, e a
     /// worktree sai ao fechar a aba, se estiver limpa.
     fn launch_agent(&mut self, title: &str, command: &str, branch: Option<&str>, ctx: &mut Context) -> Task<Message> {
+        self.launch_agent_with(title, command, branch, None, ctx)
+    }
+
+    /// Como [`Self::launch_agent`], com a mensagem inicial (RFC 0030). O comando guardado na aba (o que a retomada
+    /// usa) fica sem ela; roda o comando com a mensagem, quando o agente a aceita por argumento, e senão ela é colada
+    /// sem Enter quando a aba fica quieta. A primeira linha da aba diz que a mensagem foi.
+    fn launch_agent_with(
+        &mut self,
+        title: &str,
+        command: &str,
+        branch: Option<&str>,
+        intro: Option<&tea_core::Intro>,
+        ctx: &mut Context,
+    ) -> Task<Message> {
+        let by_argument = intro.and_then(|i| tea_core::coding_agents::with_message(command, &i.text, i.prompt.as_deref()));
+        let run = by_argument.clone().unwrap_or_else(|| command.to_string());
+        let pasted = intro.filter(|_| by_argument.is_none()).map(|i| i.text.clone());
+        if intro.is_some() {
+            let note = if pasted.is_some() { fl!("agent-intro-pasted") } else { fl!("agent-intro-sent") };
+            self.next_preamble = format!("\u{1b}[2m{note}\u{1b}[0m\r\n").into_bytes();
+        }
         self.next_id += 1;
         let (name, cwd) = match branch {
             None => (format!("launch-{}", self.next_id), self.root.clone()),
@@ -637,6 +658,7 @@ impl TerminalExtension {
                 match worktree::ensure(&self.root, &name, branch) {
                     Ok(dir) => (name, dir),
                     Err(e) => {
+                        self.next_preamble.clear();
                         ctx.notify(fl!("terminal-task-error", error = e));
                         return Task::none();
                     }
@@ -651,7 +673,7 @@ impl TerminalExtension {
         #[cfg(unix)]
         let settings = {
             let status = status_path.to_string_lossy().into_owned();
-            let args = ["-c", TASK_SCRIPT, "sh", command, before, after, &status].map(str::to_string).to_vec();
+            let args = ["-c", TASK_SCRIPT, "sh", &run, before, after, &status].map(str::to_string).to_vec();
             self.settings("/bin/sh".into(), args, &cwd)
         };
         #[cfg(windows)]
@@ -662,7 +684,7 @@ impl TerminalExtension {
                 .unwrap_or_else(|| "powershell.exe".into());
             let args = ["-NoLogo", "-NoProfile", "-Command", WINDOWS_TASK_SCRIPT].map(str::to_string).to_vec();
             let mut s = self.settings(ps, args, &cwd);
-            s.backend.env.insert("IDETEA_CMD".into(), command.to_string());
+            s.backend.env.insert("IDETEA_CMD".into(), run.clone());
             s.backend.env.insert("IDETEA_BEFORE".into(), before.to_string());
             s.backend.env.insert("IDETEA_AFTER".into(), after.to_string());
             s.backend.env.insert("IDETEA_STATUS".into(), status_path.to_string_lossy().into_owned());
@@ -677,8 +699,14 @@ impl TerminalExtension {
                 let mut agent = AgentTerm::new(term, name, title.to_string(), command.to_string(), true, self.clock);
                 agent.worktree_on_close = branch.is_some();
                 agent.branch = branch.map(str::to_string);
-                let tick = match self.waiting_paste.take().filter(|(_, at)| at.elapsed() < PASTE_KEEP) {
-                    Some((text, _)) => {
+                // A mensagem inicial colada vem antes de um `Ctrl+L` que esperava a aba.
+                let waiting = self.waiting_paste.take().filter(|(_, at)| at.elapsed() < PASTE_KEEP).map(|(text, _)| text);
+                let paste = match (pasted, waiting) {
+                    (Some(intro), Some(text)) => Some(format!("{intro}\n\n{text}")),
+                    (a, b) => a.or(b),
+                };
+                let tick = match paste {
+                    Some(text) => {
                         agent.paste = Some((text, Instant::now()));
                         later(PASTE_QUIET, Message::PasteTick)
                     }
@@ -1598,14 +1626,14 @@ impl TerminalExtension {
         if let CoreEvent::RunTask { name, command, cwd, done } = event {
             return self.run_task(name, command, cwd, done, ctx);
         }
-        if let CoreEvent::LaunchAgent { title, command, worktree } = event {
+        if let CoreEvent::LaunchAgent { title, command, worktree, intro } = event {
             // O Claude Code abre numa conversa com id escolhido aqui: é ela que volta ao reabrir (RFC 0024, M2).
             let (command, session) = match tea_core::coding_agents::with_new_session(command) {
                 Some((with_id, id)) => (with_id, Some(id)),
                 None => (command.clone(), None),
             };
             let before = self.agents.len();
-            let task = self.launch_agent(title, &command, worktree.as_deref(), ctx);
+            let task = self.launch_agent_with(title, &command, worktree.as_deref(), intro.as_ref(), ctx);
             if self.agents.len() > before
                 && let Some(agent) = self.agents.last_mut()
             {
@@ -2424,6 +2452,33 @@ mod tests {
         let _ = ext.update(Message::ShowRequest, &mut Context::new(&root, None));
         let msgs = click(&ext, fl!("agent-request-refuse"));
         assert!(matches!(msgs.as_slice(), [Message::Refuse(n)] if n == "recusar"), "{msgs:?}");
+    }
+
+    /// RFC 0030: a mensagem inicial vai no comando que roda, nunca no guardado na aba (a retomada não a manda de
+    /// novo); um agente que não a aceita por argumento a recebe colada, sem Enter.
+    #[cfg(unix)]
+    #[test]
+    fn the_first_message_runs_with_the_agent_but_is_not_kept() {
+        let root = std::env::temp_dir().join(format!("idetea-agent-intro-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut ext = TerminalExtension::new();
+        let _ = ext.activate(&mut Context::new(&root, None));
+        let intro = Some(tea_core::Intro { text: "Use o painel".into(), prompt: None });
+        // Caminhos que não existem: nenhum agente de verdade sobe no teste.
+        for command in ["/nao/existe/claude", "/nao/existe/aider"] {
+            let event = CoreEvent::LaunchAgent { title: command.into(), command: command.into(), worktree: None, intro: intro.clone() };
+            let _ = ext.on_event(&event, &mut Context::new(&root, None));
+        }
+        let claude = &ext.agents[0];
+        assert!(claude.command.starts_with("/nao/existe/claude --session-id "), "{}", claude.command);
+        assert!(!claude.command.contains("painel"), "a retomada usa este comando: {}", claude.command);
+        assert!(claude.paste.is_none(), "foi por argumento");
+        let aider = &ext.agents[1];
+        assert_eq!(aider.command, "/nao/existe/aider");
+        assert_eq!(aider.paste.as_ref().map(|(t, _)| t.as_str()), Some("Use o painel"));
+        assert!(ext.next_preamble.is_empty(), "a nota da primeira linha foi para a aba");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// RFC 0029: com vários pedidos esperando, a tela lista todos; "Permitir todos" roda só as cópias que estavam na

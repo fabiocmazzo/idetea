@@ -125,11 +125,16 @@ allow = []
 # opencode, aider, cursor-agent) e os lançadores abaixo. `default` é o que vem primeiro. `Ctrl+L` no editor manda
 # o lugar do cursor (ou a seleção, com o trecho) e os problemas dessas linhas para a aba do agente.
 # default = "claude"
+# Na primeira vez de cada agente em cada projeto, o lançador manda uma mensagem curta para ele começar pelo painel
+# Interfaces (RFC 0030). Troque o texto aqui; "" não manda nada.
+# first_message = "…"
 
 [agents.launchers]
 # "Claude (Opus)" = "claude --model opus"
 # Com o comando que retoma a conversa ao reabrir a IDE (Claude Code e Codex a IDE já sabe retomar):
 # "Meu agente" = { command = "meu-agente", resume = "meu-agente --continue" }
+# Com o comando que abre já com a mensagem inicial ({} é a mensagem):
+# "Outro" = { command = "outro", prompt = "outro --ask {}" }
 
 # CSV, TSV e JSONL abrem como tabela (RFC 0020) até este tamanho; acima dele, só o texto. 0 desliga a tabela.
 [table]
@@ -365,6 +370,9 @@ pub struct AgentsConfig {
     /// Lançadores a mais no "Agentes: iniciar…": nome mostrado → comando (RFC 0016), ou uma tabela com o comando e o
     /// de retomar a conversa.
     pub launchers: std::collections::BTreeMap<String, Launcher>,
+    /// A mensagem inicial (RFC 0030), na primeira vez de cada agente em cada projeto. `None`: o texto padrão, no
+    /// idioma da IDE; vazio: não manda.
+    pub first_message: Option<String>,
 }
 
 /// Um lançador de `[agents.launchers]`: só o comando (`"Aider" = "aider"`) ou uma tabela
@@ -384,6 +392,10 @@ pub struct LauncherFull {
     /// Code e Codex; os outros abrem uma conversa nova.
     #[serde(default)]
     pub resume: Option<String>,
+    /// O comando que abre o agente já com a mensagem inicial, com `{}` no lugar dela (RFC 0030). Sem ele, a IDE só
+    /// sabe passar a mensagem para os agentes conhecidos; nos outros, ela é colada sem Enter.
+    #[serde(default)]
+    pub prompt: Option<String>,
 }
 
 impl Launcher {
@@ -391,6 +403,14 @@ impl Launcher {
         match self {
             Launcher::Command(c) => c,
             Launcher::Full(f) => &f.command,
+        }
+    }
+
+    /// O `prompt` do lançador, só se tiver o `{}`.
+    pub fn prompt(&self) -> Option<&str> {
+        match self {
+            Launcher::Command(_) => None,
+            Launcher::Full(f) => f.prompt.as_deref().map(str::trim).filter(|p| p.contains("{}")),
         }
     }
 

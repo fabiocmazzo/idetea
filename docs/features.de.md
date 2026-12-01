@@ -184,6 +184,11 @@ Alles davon sind schlichte Dateien im Ordner `.idetea/` des Projekts, also kann 
   Schließen des Tabs entfernt, wenn er sauber ist; der Branch bleibt). `[agents] default` steht oben. Launcher
   zählen nur in deiner Benutzerkonfiguration. Fehlen in `AGENTS.md`/`CLAUDE.md` die Anweisungen dieser IDE, fragt
   sie vorher: schreiben, nur öffnen oder in diesem Projekt nicht mehr fragen.
+- **Erste Nachricht** (RFC 0030): Öffnen Sie einen Agenten zum ersten Mal über den Starter in einem Projekt mit
+  den Anweisungen für den Bereich, beginnt er mit einer kurzen Nachricht: den Interfaces-Bereich nutzen und dort
+  bestätigen, dass er bereit ist. Sie geht als Argument mit (`claude "…"`, `codex "…"`, `opencode --prompt "…"`,
+  `gemini -i "…"`) oder über `prompt = "x --ask {}"` eines Starters; sonst wird sie ohne Enter eingefügt. Nie bei
+  einer fortgesetzten Unterhaltung. `[agents] first_message` ändert den Text (`""` schaltet ihn ab); „Agenten: erste Nachricht beim nächsten Öffnen senden“ setzt das zurück.
 - **Kontext an den Agenten senden** (`Ctrl+L` im Editor): der Ort des Cursors (oder die Auswahl, mit dem Text in
   einem Codeblock) und die Probleme dieser Zeilen, eingefügt in den Agenten-Tab auf dem Bildschirm oder den zuletzt
   benutzten, nicht abgeschickt. Ohne Agenten-Tab öffnet sich zuerst der Starter. Ein Rechtsklick im Problem-Panel

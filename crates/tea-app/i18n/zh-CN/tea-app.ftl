@@ -830,6 +830,7 @@ agent-usage =
 agent-not-found = 没有这个名称的智能体：{ $name }（idetea agent --list会显示可用的）
 agent-bad-arg = 无效的参数：{ $arg }
 cmd-agents-send-context = 智能体: 发送位置和选中内容
+cmd-agents-reset-intro = 智能体: 下次打开时发送初始消息
 agents-send-nothing = 没有可发送的内容：请打开文件或选中一段文本。
 agents-send-too-big = 选中内容太大：只发送了位置，没有发送文本。
 launcher-placeholder = 启动智能体…
@@ -844,6 +845,8 @@ launcher-teach-open = 仅启动
 launcher-teach-skip = 本项目不再询问
 launcher-teach-done = 说明已写入 { $files }。
 launcher-teach-failed = 无法写入说明: { $error }
+launcher-intro-reset = 下次从启动器打开每个智能体时，它会再次收到初始消息。
+agent-first-message = 你正在 TEA IDE 的终端中运行。请按照此项目 CLAUDE.md/AGENTS.md 中关于界面面板的说明：从现在起，通过面板提问并交付手动测试（idetea ask）。开始时，请通过面板确认你已准备好，并用一行说明你对项目的理解。
 welcome-launch-agent = 启动智能体
 
 cmd-lsp-code-actions = LSP：代码操作（快速修复、重构）…

@@ -835,6 +835,7 @@ agent-usage =
 agent-not-found = No agent with that name: { $name } (idetea agent --list shows the available ones)
 agent-bad-arg = invalid argument: { $arg }
 cmd-agents-send-context = Agents: send the location and selection
+cmd-agents-reset-intro = Agents: send the first message the next time they open
 agents-send-nothing = Nothing to send: open a file or select some text.
 agents-send-too-big = The selection is too big: sent only the location, without the text.
 launcher-placeholder = Launch agent…
@@ -849,6 +850,8 @@ launcher-teach-open = Just launch
 launcher-teach-skip = Don't ask in this project
 launcher-teach-done = Instructions written to { $files }.
 launcher-teach-failed = Couldn't write the instructions: { $error }
+launcher-intro-reset = The next time you open each agent from the launcher, it gets the first message again.
+agent-first-message = You are running in a terminal of the TEA IDE. Follow the Interfaces panel instructions in this project's CLAUDE.md/AGENTS.md: from now on, ask questions and hand over manual tests through the panel (idetea ask). To start, confirm through the panel that you are ready and say in one line what you understood about the project.
 welcome-launch-agent = Launch an agent
 
 cmd-lsp-code-actions = LSP: code actions (quick fixes, refactorings)…

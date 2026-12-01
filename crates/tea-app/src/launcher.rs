@@ -17,6 +17,8 @@ pub struct Launcher {
     /// Nome mostrado e da aba.
     pub name: String,
     pub command: String,
+    /// O comando com a mensagem inicial no `{}` (`prompt` do lançador, RFC 0030).
+    pub prompt: Option<String>,
     /// O binário de um agente conhecido, ou o nome do lançador do config (para `[agents] default`).
     key: String,
 }
@@ -50,13 +52,18 @@ pub fn list(
     let mut out: Vec<Launcher> = KNOWN
         .iter()
         .filter(|(bin, name)| found(bin) && !launchers.contains_key(*name))
-        .map(|(bin, name)| Launcher { name: (*name).into(), command: (*bin).into(), key: (*bin).into() })
+        .map(|(bin, name)| Launcher { name: (*name).into(), command: (*bin).into(), prompt: None, key: (*bin).into() })
         .collect();
     out.extend(
         launchers
             .iter()
             .filter(|(_, l)| !l.command().trim().is_empty())
-            .map(|(name, l)| Launcher { name: name.clone(), command: l.command().trim().into(), key: name.clone() }),
+            .map(|(name, l)| Launcher {
+                name: name.clone(),
+                command: l.command().trim().into(),
+                prompt: l.prompt().map(str::to_string),
+                key: name.clone(),
+            }),
     );
     if let Some(d) = default
         && let Some(i) = out.iter().position(|l| l.key == d || l.name == d)
@@ -69,6 +76,53 @@ pub fn list(
 /// O agente está no PATH (o mesmo PATH que o terminal vai herdar; no Windows, com as extensões do `PATHEXT`).
 pub fn in_path(bin: &str) -> bool {
     tea_core::os::find_in_path(bin).is_some()
+}
+
+/// Quem já recebeu a mensagem inicial neste projeto (RFC 0030), fora do projeto e do git:
+/// `$XDG_STATE_HOME/idetea/agents-intro/<pasta>-<hash>.toml`, com `greeted = ["claude", …]`.
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Greeted {
+    pub greeted: Vec<String>,
+}
+
+impl Greeted {
+    fn path(root: &Path) -> Option<std::path::PathBuf> {
+        tea_core::os::project_state_file("agents-intro", root)
+    }
+
+    pub fn load(root: &Path) -> Self {
+        Self::path(root).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    /// Grava pelo temporário. Um erro só faz a mensagem ir de novo na próxima vez.
+    pub fn save(&self, root: &Path) {
+        let Some(path) = Self::path(root) else { return };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let tmp = path.with_extension("toml.tmp");
+        if std::fs::write(&tmp, toml::to_string(self).unwrap_or_default()).is_ok() {
+            let _ = std::fs::rename(tmp, path);
+        }
+    }
+
+    /// Esquece todos ("Agentes: mandar a mensagem inicial de novo").
+    pub fn forget(root: &Path) {
+        if let Some(p) = Self::path(root) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+/// O texto da mensagem inicial: o `[agents] first_message` do usuário, senão o padrão no idioma da IDE. `None`:
+/// desligada (texto vazio).
+pub fn intro_text(configured: Option<&str>, default: impl FnOnce() -> String) -> Option<String> {
+    match configured.map(str::trim) {
+        Some("") => None,
+        Some(text) => Some(text.to_string()),
+        None => Some(default()),
+    }
 }
 
 /// Marca do "não perguntar neste projeto" sobre as instruções dos agentes.
@@ -213,6 +267,13 @@ mod tests {
 
     fn names(list: &[Launcher]) -> Vec<&str> {
         list.iter().map(|l| l.name.as_str()).collect()
+    }
+
+    #[test]
+    fn the_first_message_text_comes_from_the_config_or_the_default() {
+        assert_eq!(intro_text(None, || "padrão".into()).as_deref(), Some("padrão"));
+        assert_eq!(intro_text(Some(" meu texto "), || unreachable!()).as_deref(), Some("meu texto"));
+        assert_eq!(intro_text(Some("  "), || unreachable!()), None, "vazio desliga");
     }
 
     #[test]

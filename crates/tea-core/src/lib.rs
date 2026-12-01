@@ -55,6 +55,14 @@ pub enum Slot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PanelId(pub &'static str);
 
+/// A mensagem inicial de um agente aberto pelo lançador (RFC 0030): o texto e, de um lançador próprio, o comando
+/// com `{}` no lugar dele (`prompt`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Intro {
+    pub text: String,
+    pub prompt: Option<String>,
+}
+
 /// Algo que aconteceu no núcleo e que as extensões podem querer saber.
 #[derive(Debug, Clone)]
 pub enum CoreEvent {
@@ -109,7 +117,8 @@ pub enum CoreEvent {
     /// Abrir um agente numa aba de terminal, pelo "Agentes: iniciar…" (RFC 0016; quem cuida é a extensão do
     /// terminal). `title` é o nome da aba. Com `worktree`, roda numa cópia do repositório com esse branch, como os
     /// terminais pedidos por agentes; o worktree sai ao fechar a aba, se não tiver nada por commitar.
-    LaunchAgent { title: String, command: String, worktree: Option<String> },
+    /// `intro`: a mensagem inicial (RFC 0030), na primeira vez deste agente neste projeto.
+    LaunchAgent { title: String, command: String, worktree: Option<String>, intro: Option<Intro> },
     /// Colar texto na aba de agente (`Ctrl+L`, RFC 0016): a que está na tela, senão a mais recente. Sem nenhuma,
     /// a extensão do terminal abre o lançador e cola na aba que ele abrir.
     SendToAgent { text: String },
