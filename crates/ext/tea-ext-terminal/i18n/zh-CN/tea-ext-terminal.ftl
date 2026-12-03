@@ -1,5 +1,6 @@
 ## 终端
 terminal-start-error = 终端：无法启动shell：{ $error }
+terminal-persist-failed = 终端：shell 在这里打开，没有使用 `[terminal] persist`（pty-host：{ $error }）
 cmd-terminal-focus = 终端: 打开并聚焦
 cmd-terminal-new = 终端: 新建终端
 cmd-terminal-close = 终端: 关闭终端

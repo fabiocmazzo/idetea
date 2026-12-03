@@ -1,5 +1,6 @@
 ## ターミナル
 terminal-start-error = ターミナル: シェルを起動できませんでした: { $error }
+terminal-persist-failed = ターミナル: `[terminal] persist` なしで、ここでシェルを開きました (pty-host: { $error })
 cmd-terminal-focus = ターミナル: 開いてフォーカス
 cmd-terminal-new = ターミナル: 新しいターミナル
 cmd-terminal-close = ターミナル: ターミナルを閉じる

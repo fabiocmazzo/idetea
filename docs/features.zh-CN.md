@@ -73,6 +73,9 @@
 - shell 会在原来所在的文件夹中重新打开（Linux 和 macOS），当时显示的选项卡和分屏也会恢复。
 - `[terminal] keep_scrollback = true` 在关闭时保存每个选项卡的最后几行，并在新提示符上方显示一次。默认关闭：终端里有密码
   和令牌。文本保存在项目之外，只有你能读。
+- 实验性：`[terminal] persist = true` 让 shell 在单独的进程（`idetea pty-host`）中运行，关闭 IDE 后它们继续运行。
+  重新打开项目时，每个选项卡会重新连接到同一个 shell 并显示它的屏幕。关闭选项卡会结束它的 shell。仅限 Linux 和
+  macOS；默认关闭。
 
 ## Git
 

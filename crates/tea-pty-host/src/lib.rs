@@ -12,10 +12,10 @@
 //! | --- | --- | --- |
 //! | `hello` | | `version`, `pid`, `ide` |
 //! | `spawn` | `program`, `args`, `cwd`, `env`, `cols`, `rows`, `project` | `id`, `pid` |
-//! | `list` | `project` (opcional) | `terminals`: `id`, `project`, `program`, `args`, `pid`, `running`, `code`, `attached` |
+//! | `list` | `project` (opcional) | `terminals`: `id`, `project`, `program`, `args`, `pid`, `running`, `code`, `attached`, `cols`, `rows` |
 //! | `resize` | `id`, `cols`, `rows` | |
 //! | `kill` | `id` | encerra (SIGHUP) e esquece o terminal |
-//! | `attach` | `id`, `steal` | `buffered` |
+//! | `attach` | `id`, `steal` | `buffered`, `cols`, `rows` (o tamanho em que o guardado foi desenhado) |
 //!
 //! Depois do `attach` respondido, a mesma conexão vira a do terminal: chegam os `buffered` bytes guardados e depois a
 //! saída ao vivo; o que se escreve nela vai para o terminal. Ela fecha quando o programa termina. Um terminal tem uma
@@ -36,7 +36,7 @@ pub const IDLE: std::time::Duration = std::time::Duration::from_secs(10);
 mod unix;
 
 #[cfg(unix)]
-pub use unix::{Client, serve, socket_path};
+pub use unix::{Attached, Client, ensure, serve, socket_path};
 
 /// `idetea pty-host [--socket <caminho>]`: roda o host neste processo até não sobrar nada.
 pub fn run(args: &[String]) -> i32 {

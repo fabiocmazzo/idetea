@@ -146,6 +146,9 @@ scrollback = 10000
 # Guardar o texto das abas ao fechar e mostrá-lo ao reabrir, acima do prompt novo. Desligado: o terminal tem
 # senhas, tokens e saídas de `env`, e a IDE não sabe o que é segredo. Fica fora do projeto, só você lê.
 keep_scrollback = false
+# Experimental (RFC 0024, M3): os shells rodam num processo à parte (`idetea pty-host`) e continuam vivos quando a
+# IDE fecha; ao reabrir o projeto, cada aba volta ligada ao mesmo shell. Fechar a aba encerra o shell. Linux e macOS.
+persist = false
 
 # Busca no projeto (painel de baixo).
 [search]
@@ -442,11 +445,13 @@ pub struct TerminalConfig {
     pub scrollback: usize,
     /// Guarda o texto das abas ao fechar e o mostra ao reabrir (RFC 0024, M2). Desligado por padrão.
     pub keep_scrollback: bool,
+    /// Os shells rodam no `idetea pty-host` e sobrevivem à IDE (RFC 0024, M3). Experimental, desligado por padrão.
+    pub persist: bool,
 }
 
 impl Default for TerminalConfig {
     fn default() -> Self {
-        Self { scrollback: 10_000, keep_scrollback: false }
+        Self { scrollback: 10_000, keep_scrollback: false, persist: false }
     }
 }
 
@@ -732,6 +737,7 @@ mod tests {
         assert_eq!(layers(&["[terminal]\nscrollback = 0"]).terminal.scrollback, 0);
         assert!(!layers(&[]).terminal.keep_scrollback);
         assert!(layers(&["[terminal]\nkeep_scrollback = true"]).terminal.keep_scrollback);
+        assert!(!c.terminal.persist && layers(&["[terminal]\npersist = true"]).terminal.persist);
         assert!(!c.ui.splash, "a splash vem desligada");
         assert_eq!(c.editor, EditorConfig::default(), "o texto e o Default dizem o mesmo");
         assert_eq!(layers(&["[editor]\ntab_size = 0"]).editor.tab_size, 1);

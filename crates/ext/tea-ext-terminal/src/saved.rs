@@ -36,6 +36,8 @@ pub struct Tab {
     pub active: bool,
     /// Estava do outro lado do painel dividido: à direita (`true`) ou à esquerda.
     pub beside: Option<bool>,
+    /// Shell com `[terminal] persist`: o id do terminal no `idetea pty-host`, para religar a ele (RFC 0024, M3).
+    pub host: Option<u64>,
     /// O texto da aba na sessão anterior (`keep_scrollback`), já pronto para mostrar. Fica em arquivo à parte.
     #[serde(skip)]
     pub text: Option<Vec<u8>>,

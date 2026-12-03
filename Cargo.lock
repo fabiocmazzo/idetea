@@ -2559,6 +2559,8 @@ dependencies = [
  "iced",
  "iced_core",
  "iced_graphics",
+ "libc",
+ "polling",
  "regex",
  "tokio",
 ]
@@ -5834,6 +5836,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tea-core",
+ "tea-pty-host",
  "toml 1.1.8+spec-1.1.0",
 ]
 

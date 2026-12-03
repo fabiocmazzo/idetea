@@ -18,6 +18,11 @@ iced_core = "0.14.0"
 anyhow = "1.0.102"
 regex = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+# A mesma do alacritty_terminal: o `RemotePty` registra o socket no `Poller` dele.
+polling = "3.8.0"
+libc = "0.2"
+
 # O código veio do upstream como está; o clippy do workspace reclamaria deste estilo dele.
 [lints.clippy]
 field_reassign_with_default = "allow"

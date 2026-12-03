@@ -135,6 +135,10 @@ Die vollständige Liste, für die technische Leserschaft. Die Kurzfassung steht 
 - `[terminal] keep_scrollback = true` behält beim Schließen die letzten Zeilen jeder Registerkarte und zeigt sie
   einmal über dem neuen Prompt. Standardmäßig aus: ein Terminal enthält Passwörter und Tokens. Der Text bleibt
   außerhalb des Projekts und ist nur für dich lesbar.
+- Experimentell: `[terminal] persist = true` lässt die Shells in einem eigenen Prozess laufen (`idetea pty-host`),
+  sodass sie weiterlaufen, wenn die IDE geschlossen wird. Beim erneuten Öffnen des Projekts verbindet sich jede
+  Registerkarte wieder mit derselben Shell und zeigt ihren Bildschirm. Eine Registerkarte zu schließen beendet ihre
+  Shell. Nur Linux und macOS; standardmäßig aus.
 
 ## Git
 
