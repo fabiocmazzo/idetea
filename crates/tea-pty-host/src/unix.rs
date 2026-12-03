@@ -69,6 +69,8 @@ struct Term {
     program: String,
     args: Vec<String>,
     pid: u32,
+    /// O tamanho do PTY agora (colunas, linhas): quem religa reproduz o guardado nesse tamanho.
+    size: (u16, u16),
     /// `None` rodando; `Some(code)` terminou (`code` pode faltar).
     exited: Option<Option<i32>>,
     buffer: VecDeque<u8>,
@@ -92,7 +94,8 @@ impl Term {
 
     fn info(&self, id: u64) -> Value {
         json!({"id": id, "project": self.project, "program": self.program, "args": self.args, "pid": self.pid,
-               "running": self.exited.is_none(), "code": self.exited.flatten(), "attached": self.client.is_some()})
+               "running": self.exited.is_none(), "code": self.exited.flatten(), "attached": self.client.is_some(),
+               "cols": self.size.0, "rows": self.size.1})
     }
 }
 
@@ -217,7 +220,9 @@ fn handle(request: &Value, state: &Shared) -> Value {
         "resize" => {
             let Some(term) = find(request, state) else { return fail("terminal desconhecido") };
             let size = window(request);
-            if let Some(pty) = &mut lock(&term).pty {
+            let mut t = lock(&term);
+            t.size = (size.num_cols, size.num_lines);
+            if let Some(pty) = &mut t.pty {
                 pty.on_resize(size);
             }
             json!({"ok": true})
@@ -286,6 +291,7 @@ fn spawn(request: &Value, state: &Shared) -> Value {
         program: program.to_string(),
         args,
         pid,
+        size: { let w = window(request); (w.num_cols, w.num_lines) },
         exited: None,
         buffer: VecDeque::new(),
         client: None,
@@ -346,7 +352,7 @@ fn attach(request: &Value, reader: BufReader<UnixStream>, mut out: UnixStream, s
             let _ = old.shutdown(std::net::Shutdown::Both);
         }
         let buffered: Vec<u8> = t.buffer.iter().copied().collect();
-        if reply(&mut out, &json!({"ok": true, "buffered": buffered.len()})).is_err() || out.write_all(&buffered).is_err() {
+        if reply(&mut out, &json!({"ok": true, "buffered": buffered.len(), "cols": t.size.0, "rows": t.size.1})).is_err() || out.write_all(&buffered).is_err() {
             return;
         }
         if t.exited.is_some() {
@@ -395,6 +401,50 @@ fn same_connection(a: &UnixStream, b: &UnixStream) -> bool {
     ino(a).is_some() && ino(a) == ino(b)
 }
 
+/// Liga ao host em `path`, subindo um (`exe pty-host --socket path`) quando ninguém atende. O host sobe numa sessão
+/// própria (`setsid`), sem terminal e na pasta `/`: fechar quem o subiu não o leva junto.
+pub fn ensure(path: &Path, exe: &Path) -> Result<Client, String> {
+    let hello = |c: &mut Client| -> Result<(), String> {
+        let answer = c.request(&json!({"op": "hello"})).map_err(|e| e.to_string())?;
+        match answer["version"].as_u64() {
+            Some(VERSION) => Ok(()),
+            other => Err(format!("o host em {} fala outra versão do protocolo ({other:?})", path.display())),
+        }
+    };
+    if let Ok(mut c) = Client::connect(path) {
+        hello(&mut c)?;
+        return Ok(c);
+    }
+    use std::os::unix::process::CommandExt;
+    let mut command = std::process::Command::new(exe);
+    command
+        .arg("pty-host")
+        .arg("--socket")
+        .arg(path)
+        .current_dir("/")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    // SAFETY: só `setsid`, que pode ser chamado entre o fork e o exec.
+    unsafe {
+        command.pre_exec(|| if libc::setsid() == -1 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
+    }
+    let mut child = command.spawn().map_err(|e| format!("{}: {e}", exe.display()))?;
+    // Quem sobe espera o fim do host (senão ele vira zumbi enquanto esta IDE estiver aberta).
+    std::thread::spawn(move || child.wait());
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        match Client::connect(path) {
+            Ok(mut c) => {
+                hello(&mut c)?;
+                return Ok(c);
+            }
+            Err(_) if Instant::now() < end => std::thread::sleep(Duration::from_millis(25)),
+            Err(e) => return Err(format!("{}: o host não respondeu ({e})", path.display())),
+        }
+    }
+}
+
 /// Um cliente do host: pedidos em JSON e `attach`.
 pub struct Client {
     reader: BufReader<UnixStream>,
@@ -415,8 +465,8 @@ impl Client {
         serde_json::from_str(&line).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     }
 
-    /// Liga ao terminal `id`: devolve a conexão (leia a saída, escreva a entrada) e o que estava guardado.
-    pub fn attach(path: &Path, id: u64, steal: bool) -> std::io::Result<(UnixStream, Vec<u8>)> {
+    /// Liga ao terminal `id`: a conexão (leia a saída, escreva a entrada), o que estava guardado e o tamanho.
+    pub fn attach(path: &Path, id: u64, steal: bool) -> std::io::Result<Attached> {
         let mut c = Self::connect(path)?;
         let answer = c.request(&json!({"op": "attach", "id": id, "steal": steal}))?;
         if answer["ok"] != true {
@@ -428,8 +478,18 @@ impl Client {
         c.reader.read_exact(&mut buffered)?;
         // Saída ao vivo que já veio na mesma leitura: vai junto com a guardada (não dá para devolvê-la ao socket).
         buffered.extend_from_slice(c.reader.buffer());
-        Ok((c.out, buffered))
+        let num = |k: &str| answer[k].as_u64().and_then(|n| u16::try_from(n).ok()).unwrap_or(0);
+        Ok(Attached { stream: c.out, buffered, cols: num("cols"), rows: num("rows") })
     }
+}
+
+/// Um terminal ligado por [`Client::attach`].
+pub struct Attached {
+    pub stream: UnixStream,
+    /// A saída guardada, desenhada no tamanho `cols` × `rows` (o do PTY agora).
+    pub buffered: Vec<u8>,
+    pub cols: u16,
+    pub rows: u16,
 }
 
 #[cfg(test)]
@@ -483,7 +543,7 @@ mod tests {
         assert_eq!(spawned["ok"], true, "{spawned}");
         let id = spawned["id"].as_u64().unwrap();
 
-        let (mut term, _) = Client::attach(&path, id, false).unwrap();
+        let mut term = Client::attach(&path, id, false).unwrap().stream;
         // Outra janela não rouba sem pedir.
         assert!(Client::attach(&path, id, false).is_err(), "já está ligado");
         term.write_all(b"echo um-$((40+2))\n").unwrap();
@@ -496,15 +556,17 @@ mod tests {
         let resize = c2.request(&json!({"op": "resize", "id": id, "cols": 123, "rows": 7})).unwrap();
         assert_eq!(resize["ok"], true);
         std::thread::sleep(Duration::from_millis(300));
-        let (mut term, buffered) = Client::attach(&path, id, false).unwrap();
-        assert!(String::from_utf8_lossy(&buffered).contains("um-42"), "o guardado volta ao religar");
+        let attached = Client::attach(&path, id, false).unwrap();
+        assert!(String::from_utf8_lossy(&attached.buffered).contains("um-42"), "o guardado volta ao religar");
+        assert_eq!((attached.cols, attached.rows), (123, 7), "com o tamanho em que foi desenhado");
+        let mut term = attached.stream;
         term.write_all(b"stty size; echo fim-$((1+1))\n").unwrap();
         let mut got = Vec::new();
         assert!(read_until(&mut term, "fim-2", &mut got), "{}", String::from_utf8_lossy(&got));
         assert!(String::from_utf8_lossy(&got).contains("7 123"), "o resize chegou: {}", String::from_utf8_lossy(&got));
 
         // `steal` desliga a anterior.
-        let (mut stolen, _) = Client::attach(&path, id, true).unwrap();
+        let mut stolen = Client::attach(&path, id, true).unwrap().stream;
         stolen.write_all(b"echo roubado\n").unwrap();
         let mut got = Vec::new();
         assert!(read_until(&mut stolen, "roubado", &mut got));
@@ -538,7 +600,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         };
         assert_eq!((info["running"].as_bool(), info["code"].as_i64()), (Some(false), Some(3)), "{info}");
-        let (mut term, buffered) = Client::attach(&path, id, false).unwrap();
+        let Attached { stream: mut term, buffered, .. } = Client::attach(&path, id, false).unwrap();
         assert!(String::from_utf8_lossy(&buffered).contains("tchau"));
         let mut rest = Vec::new();
         let _ = term.read_to_end(&mut rest);

@@ -5,6 +5,8 @@ pub mod settings;
 mod backend;
 mod font;
 pub mod links;
+#[cfg(unix)]
+pub mod remote;
 mod terminal;
 mod theme;
 mod view;

@@ -1,5 +1,6 @@
 ## Terminal
 terminal-start-error = Terminal: não foi possível iniciar o shell: { $error }
+terminal-persist-failed = Terminal: o shell abriu aqui, sem o `[terminal] persist` (pty-host: { $error })
 cmd-terminal-focus = Terminal: abrir e focar
 cmd-terminal-new = Terminal: novo terminal
 cmd-terminal-close = Terminal: fechar o terminal

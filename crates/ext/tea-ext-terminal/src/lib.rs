@@ -17,6 +17,8 @@ macro_rules! fl {
 
 mod activity;
 mod agents;
+#[cfg(unix)]
+mod host;
 mod links;
 mod saved;
 pub mod tab_hooks;
@@ -179,6 +181,19 @@ struct TaskTerm {
 struct Shell {
     term: Terminal,
     number: u32,
+    /// Com `[terminal] persist`: o id dele no `idetea pty-host` (RFC 0024, M3).
+    host: Option<u64>,
+}
+
+impl Shell {
+    /// A aba saiu (fechada, reiniciada ou o shell terminou): o host encerra e esquece o terminal. Fechar a IDE não
+    /// passa por aqui, e o shell continua no host.
+    fn forget(&self) {
+        #[cfg(unix)]
+        if let Some(id) = self.host {
+            host::kill(id);
+        }
+    }
 }
 
 /// Um terminal pedido por um agente e permitido pelo usuário.
@@ -346,6 +361,8 @@ pub struct TerminalExtension {
     keep_scrollback: bool,
     /// A saída que o próximo terminal mostra antes do programa (o texto da sessão anterior).
     next_preamble: Vec<u8>,
+    /// `[terminal] persist`: os shells novos abrem no `idetea pty-host` (RFC 0024, M3).
+    persist: bool,
     /// A última busca não achou nada (o campo avisa).
     find_missing: bool,
     /// Painel dividido (RFC 0024, M1.3): o terminal do lado sem foco. O lado com foco é o `shown`.
@@ -452,6 +469,7 @@ impl Default for TerminalExtension {
             to_resume: Vec::new(),
             keep_scrollback: false,
             next_preamble: Vec::new(),
+            persist: false,
             split: None,
         }
     }
@@ -495,6 +513,8 @@ impl TerminalExtension {
                 scrollback: self.scrollback,
                 preamble: Vec::new(),
                 resolve_path: Some(links::resolver(cwd.to_path_buf(), self.root.clone())),
+                #[cfg(unix)]
+                remote: None,
             },
         }
     }
@@ -517,24 +537,79 @@ impl TerminalExtension {
 
     /// Abre um shell na pasta `dir`, numa aba nova, e mostra.
     fn start_in(&mut self, dir: &Path, ctx: &mut Context) -> bool {
+        self.start_shell(dir, None, ctx)
+    }
+
+    /// Como [`Self::start_in`]; com `persist`, o shell abre no host, ou religa ao shell `reattach` do host se ele
+    /// ainda roda (senão abre um novo).
+    fn start_shell(&mut self, dir: &Path, reattach: Option<u64>, ctx: &mut Context) -> bool {
         self.next_id += 1;
         let shell = default_shell();
-        match self.new_terminal(self.settings(shell, Vec::new(), dir)) {
+        let mut settings = self.settings(shell, Vec::new(), dir);
+        let host = self.open_in_host(&mut settings, reattach, ctx);
+        match self.new_terminal(settings) {
             Ok(term) => {
                 // A numeração recomeça quando não sobra nenhum.
                 if self.shells.is_empty() {
                     self.next_number = 0;
                 }
                 self.next_number += 1;
-                self.shells.push(Shell { term, number: self.next_number });
+                self.shells.push(Shell { term, number: self.next_number, host });
                 self.shown = Shown::Shell(self.shells.len() - 1);
                 true
             }
             Err(e) => {
+                #[cfg(unix)]
+                if let Some(id) = host {
+                    host::kill(id);
+                }
                 ctx.notify(fl!("terminal-start-error", error = e.to_string()));
                 false
             }
         }
+    }
+
+    /// Com `persist`, põe o programa de `settings` no host (ou religa a `reattach`) e devolve o id dele no host. Sem
+    /// host (desligado, Windows ou um erro, que vira um aviso), o terminal abre aqui, como sempre.
+    #[cfg(unix)]
+    fn open_in_host(&mut self, settings: &mut Settings, reattach: Option<u64>, ctx: &mut Context) -> Option<u64> {
+        if !self.persist {
+            return None;
+        }
+        let back = &mut settings.backend;
+        if let Some(opened) = reattach.and_then(|id| host::attach(id).ok()) {
+            // A tela de verdade volta: o texto guardado da sessão anterior não faz falta.
+            self.next_preamble = opened.buffered;
+            back.remote = Some(iced_term::remote::RemoteSlot::new(opened.remote));
+            return Some(opened.id);
+        }
+        self.tab_env(&mut back.env);
+        let cwd = back.working_directory.clone().unwrap_or_else(|| self.root.clone());
+        match host::spawn(&back.program, &back.args, &cwd, &back.env, &self.root) {
+            Ok(opened) => {
+                // O que o shell escreveu antes de a aba ligar (o primeiro prompt).
+                self.next_preamble.extend(opened.buffered);
+                back.remote = Some(iced_term::remote::RemoteSlot::new(opened.remote));
+                Some(opened.id)
+            }
+            Err(e) => {
+                ctx.notify(fl!("terminal-persist-failed", error = e));
+                None
+            }
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn open_in_host(&mut self, _: &mut Settings, _: Option<u64>, _: &mut Context) -> Option<u64> {
+        None
+    }
+
+    /// O ambiente que diz a cada aba quem ela é.
+    fn tab_env(&self, env: &mut std::collections::HashMap<String, String>) {
+        // Os hooks do agente que roda aqui dizem a esta aba que ele pediu atenção (RFC 0024, M1.1).
+        env.insert(tab_hooks::ENV.into(), tab_hooks::env_value(std::process::id(), self.next_id));
+        // E a CLI (`idetea run`) sabe se um pedido feito aqui é para esta IDE (RFC 0024, 2b).
+        env.insert(tab_hooks::ROOT_ENV.into(), self.root.to_string_lossy().into_owned());
     }
 
     /// Troca o shell na tela por um novo, na mesma aba (o processo anterior é encerrado).
@@ -544,7 +619,7 @@ impl TerminalExtension {
             return self.start(ctx);
         }
         let number = self.shells[i].number;
-        self.shells.remove(i);
+        self.shells.remove(i).forget();
         if !self.start(ctx) {
             return false;
         }
@@ -821,7 +896,7 @@ impl TerminalExtension {
         match self.shown {
             Shown::Task => self.task = None,
             Shown::Shell(i) if i < self.shells.len() => {
-                self.shells.remove(i);
+                self.shells.remove(i).forget();
             }
             Shown::Agent(i) if i < self.agents.len() => {
                 let agent = self.agents.remove(i);
@@ -1156,10 +1231,7 @@ impl TerminalExtension {
     /// coisa antes disso (a saída do shell, um redesenho) o espremia em poucas colunas, quebrando o prompt.
     fn new_terminal(&mut self, mut settings: Settings) -> std::io::Result<Terminal> {
         settings.backend.preamble = std::mem::take(&mut self.next_preamble);
-        // Os hooks do agente que roda aqui dizem a esta aba que ele pediu atenção (RFC 0024, M1.1).
-        settings.backend.env.insert(tab_hooks::ENV.into(), tab_hooks::env_value(std::process::id(), self.next_id));
-        // E a CLI (`idetea run`) sabe se um pedido feito aqui é para esta IDE (RFC 0024, 2b).
-        settings.backend.env.insert(tab_hooks::ROOT_ENV.into(), self.root.to_string_lossy().into_owned());
+        self.tab_env(&mut settings.backend.env);
         let mut term = Terminal::new(self.next_id, settings)?;
         // Sem medida ainda (nenhum terminal apareceu), o `iced_term` usaria uma área de 80×50 px: umas 10 colunas e
         // 2 linhas, e a saída de um comando curto sumiria espremida antes de o widget medir. Uma estimativa até lá.
@@ -1305,6 +1377,7 @@ impl TerminalExtension {
             dir: s.term.shell_pid().and_then(tea_core::os::process_cwd).filter(|d| *d != self.root && d.is_dir()),
             active: current == Some(s.term.id),
             beside: beside(s.term.id),
+            host: s.host,
             ..saved::Tab::default()
         });
         let agents = self.agents.iter().filter(|a| a.launched && !a.ended).map(|a| saved::Tab {
@@ -1359,7 +1432,7 @@ impl TerminalExtension {
                     self.next_preamble = tab.text.unwrap_or_default();
                     // A pasta que sumiu (ou é de outro lugar que não existe mais) vira a raiz.
                     let dir = tab.dir.filter(|d| d.is_dir()).unwrap_or_else(|| self.root.clone());
-                    if !self.start_in(&dir, ctx) {
+                    if !self.start_shell(&dir, tab.host, ctx) {
                         continue;
                     }
                     let Some(id) = self.shells.last().map(|s| s.term.id) else { continue };
@@ -1648,6 +1721,7 @@ impl TerminalExtension {
             let config = terminal_config(&self.root);
             self.scrollback = config.scrollback;
             self.keep_scrollback = config.keep_scrollback;
+            self.persist = config.persist;
         }
         if let CoreEvent::Closing = event {
             self.save_tabs();
@@ -1904,7 +1978,7 @@ impl TerminalExtension {
                 let action = self.shells[i].term.handle(iced_term::Command::ProxyToBackend(cmd));
                 if action == Action::Shutdown {
                     let number = self.shells[i].number;
-                    self.shells.remove(i);
+                    self.shells.remove(i).forget();
                     // A aba que estava na tela à direita desta escorrega uma posição.
                     if let Shown::Shell(s) = self.shown
                         && s > i
@@ -1933,6 +2007,7 @@ impl Extension for TerminalExtension {
         let config = terminal_config(&self.root);
         self.scrollback = config.scrollback;
         self.keep_scrollback = config.keep_scrollback;
+        self.persist = config.persist;
         self.saved_path = saved_path(&self.root);
         if let Some(path) = self.saved_path.clone() {
             let saved = saved::Saved::load(&path, &self.root);

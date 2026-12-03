@@ -313,6 +313,29 @@ terminal entre duas IDEs abertas ao mesmo tempo (a segunda vê "aberto em outra 
   - Testes: um shell desligado e religado (com o que saiu no meio), `resize` visto pelo `stty size`, `steal`,
     `kill`, um programa que sai com código 3, um segundo host recusado e a pasta do socket fechada em 0700.
   - **Ainda não:** o `persist_days` (encerrar depois de 7 dias sem IDE) e a IDE usar o host (etapa 2).
+- **2026-12-01, etapa 2:** `[terminal] persist` (desligado por padrão) põe os **shells** no host; tarefas e agentes
+  continuam abrindo o PTY na IDE.
+  - `iced_term`: `BackendSettings::remote` e o `RemotePty` (ver `crates/iced_term/UPSTREAM.md`). A extensão do
+    terminal liga ao host (módulo `host`) e entrega a conexão pronta.
+  - A IDE sobe o host na primeira vez que precisa (`setsid`, na pasta `/`) e manda no `spawn` o ambiente dela
+    inteiro, não o de quem subiu o host.
+  - **A reconexão dos shells veio junto,** antes da etapa 3: sem ela, não dá para ver o ganho. A aba salva (M2)
+    guarda o `host` (o id no host). Ao reabrir, um shell que ainda roda volta ligado, com a tela que o host guardou,
+    no lugar do texto do `keep_scrollback`. Um que morreu abre um shell novo na pasta salva, como no M2.
+  - Fechar a aba, reiniciá-la ou o shell sair encerra o terminal no host (`kill`). Fechar a IDE não.
+  - Sem host (um erro ao subir, ou outra versão do protocolo), o shell abre na IDE, com um aviso.
+  - Um shell religado guarda no ambiente o `IDETEA_TERMINAL` da IDE que o abriu: os hooks e o `idetea run` de
+    dentro dele apontam para essa IDE até a etapa 3.
+  - **O fim da conexão.** Quando o host fecha a conexão, o `epoll` avisa com HUP, e o laço do alacritty nunca lê
+    num HUP: ele espera o "evento do filho", que um PTY de verdade recebe pelo SIGCHLD. O `RemotePty` registra uma
+    segunda cópia (`dup`) do socket como esse evento e, quando ela acorda, olha com `recv(MSG_PEEK)` se a conexão
+    acabou. Sem isso, a aba de um shell que saiu ficava aberta (achado no teste manual).
+  - **O tamanho ao religar.** O `attach` diz o tamanho do PTY, e a aba nova começa nele: o guardado é reproduzido
+    na largura em que foi desenhado, e só depois a aba se ajusta à janela. Numa largura errada, o que o programa
+    escreve contando com a borda (o `PROMPT_SP` do zsh, o zle) sai torto.
+  - O `iced_term` pede um resize a cada evento; ao host só vai uma mudança de tamanho.
+  - Testes: uma aba do `iced_term` sobre o host recebe o que se digita, sai, e uma aba nova religa e mostra a tela
+    no lugar certo (com uma saída que depende da largura); o fim da conexão vira `ChildExit` e `Exit`.
 
 ## O que fica de fora
 

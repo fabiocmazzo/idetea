@@ -134,6 +134,9 @@ L'elenco completo, per chi vuole il dettaglio tecnico. Per la versione breve, ve
 - `[terminal] keep_scrollback = true` conserva le ultime righe di ogni scheda alla chiusura e le mostra una volta
   sopra il nuovo prompt. Disattivato per impostazione predefinita: un terminale contiene password e token. Il testo
   resta fuori dal progetto, leggibile solo da te.
+- Sperimentale: `[terminal] persist = true` esegue le shell in un processo separato (`idetea pty-host`), che
+  continuano quando l'IDE si chiude. Riaprendo il progetto, ogni scheda si ricollega alla stessa shell e ne mostra
+  lo schermo. Chiudere una scheda termina la sua shell. Solo Linux e macOS; disattivato per impostazione predefinita.
 
 ## Git
 

@@ -12,5 +12,8 @@ serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+tea-pty-host.workspace = true
+
 [dev-dependencies]
 iced_test = "0.14"

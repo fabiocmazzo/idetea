@@ -37,3 +37,10 @@ aqui, com o motivo, para dar para comparar com o upstream ou mandar a ele quando
   (`RenderableContent::hovered_link`). A `URL_REGEX` e o `regex_match_at` do upstream saíram.
 - **`Terminal::shell_pid()`** (2026-11-25): o pid do shell (o mesmo que os links usam, só em unix), para a IDE
   guardar a pasta onde cada shell estava e reabrir nela.
+- **`remote` e `BackendSettings::remote`** (RFC 0024, M3, 2026-12-01, só em unix): um terminal cujo processo roda
+  em outro lugar. Quem embute liga o socket (o `iced_term` não conhece o protocolo do `idetea pty-host`) e passa um
+  `Remote { data, pid, control }`; o `Backend::new` usa um `RemotePty` no lugar do `tty::new`. O `RemotePty`
+  implementa `EventedPty + OnResize` do alacritty sobre o socket (o `EventLoop` é genérico, sem patch no
+  alacritty): o fim da conexão vira o "child event" que faz o laço parar e mandar `Exit`, e `on_resize` e o código
+  de saída vão para o `RemoteControl` de quem embute. Usa as chaves `0` e `1` do `Poller`, as mesmas do alacritty
+  0.25.1. Dependência nova: `polling` (a mesma do alacritty).

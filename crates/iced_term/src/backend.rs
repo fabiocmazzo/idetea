@@ -178,12 +178,17 @@ impl Backend {
             scrolling_history,
             ..term::Config::default()
         };
-        let terminal_size = TerminalSize::default();
-        let pty = tty::new(&pty_config, terminal_size.into(), id)?;
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut terminal_size = TerminalSize::default();
         #[cfg(unix)]
-        let shell_pid = Some(pty.child().id());
+        let remote = settings.remote.as_ref().and_then(crate::remote::RemoteSlot::take);
+        #[cfg(unix)]
+        if let Some((cols, lines)) = remote.as_ref().and_then(|r| r.size).filter(|&(c, l)| c > 0 && l > 0) {
+            terminal_size.num_cols = cols;
+            terminal_size.num_lines = lines;
+        }
         #[cfg(not(unix))]
-        let shell_pid = None;
+        let remote: Option<std::convert::Infallible> = None;
 
         let event_proxy = EventProxy(pty_event_proxy_sender);
 
@@ -208,12 +213,31 @@ impl Backend {
 
         let term = Arc::new(FairMutex::new(term));
 
-        let pty_event_loop =
-            EventLoop::new(term.clone(), event_proxy, pty, false, false)?;
-
-        let notifier = Notifier(pty_event_loop.channel());
-
-        let _ = pty_event_loop.spawn();
+        // A local PTY, or a terminal that lives in another process (it is already running).
+        let (notifier, shell_pid) = match remote {
+            #[cfg(unix)]
+            Some(remote) => {
+                let pid = remote.pid;
+                let pty = crate::remote::RemotePty::new(remote)?;
+                let event_loop = EventLoop::new(term.clone(), event_proxy, pty, false, false)?;
+                let notifier = Notifier(event_loop.channel());
+                let _ = event_loop.spawn();
+                (notifier, pid)
+            },
+            #[cfg(not(unix))]
+            Some(never) => match never {},
+            None => {
+                let pty = tty::new(&pty_config, terminal_size.into(), id)?;
+                #[cfg(unix)]
+                let shell_pid = Some(pty.child().id());
+                #[cfg(not(unix))]
+                let shell_pid = None;
+                let event_loop = EventLoop::new(term.clone(), event_proxy, pty, false, false)?;
+                let notifier = Notifier(event_loop.channel());
+                let _ = event_loop.spawn();
+                (notifier, shell_pid)
+            },
+        };
 
         Ok(Self {
             term: term.clone(),

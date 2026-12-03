@@ -30,6 +30,10 @@ pub struct BackendSettings {
     /// Turns a path written in the terminal into an existing file or folder (IDE TEA RFC 0025). Without it, paths
     /// are not links.
     pub resolve_path: Option<crate::links::PathResolver>,
+    /// Use this already running terminal instead of opening a PTY (IDE TEA RFC 0024, M3). `program`, `args`, `env`
+    /// and `working_directory` are then ignored: whoever started it used them.
+    #[cfg(unix)]
+    pub remote: Option<crate::remote::RemoteSlot>,
 }
 
 impl Default for BackendSettings {
@@ -42,6 +46,8 @@ impl Default for BackendSettings {
             scrollback: 10_000,
             preamble: Vec::new(),
             resolve_path: None,
+            #[cfg(unix)]
+            remote: None,
         }
     }
 }
