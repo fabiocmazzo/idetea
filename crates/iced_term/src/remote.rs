@@ -231,7 +231,10 @@ mod tests {
         assert!(!events.iter().any(|e| matches!(e, TermEvent::PtyWrite(_))), "nothing answered");
         theirs.set_nonblocking(true).unwrap();
         let mut buf = [0u8; 64];
-        assert!(matches!((&theirs).read(&mut buf), Err(e) if e.kind() == ErrorKind::WouldBlock), "the program got nothing");
+        // The tab is already gone (the backend dropped in the thread): the stream may have ended (`Ok(0)`) or not
+        // (`WouldBlock`), but no byte reached the program.
+        let got = (&theirs).read(&mut buf);
+        assert!(matches!(got, Ok(0)) || matches!(&got, Err(e) if e.kind() == ErrorKind::WouldBlock), "the program got {got:?}");
     }
 
     /// Live output that makes many events before anyone reads them (a full-screen program redrawing as the tab
