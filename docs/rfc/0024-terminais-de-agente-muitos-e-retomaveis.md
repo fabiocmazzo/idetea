@@ -336,6 +336,34 @@ terminal entre duas IDEs abertas ao mesmo tempo (a segunda vê "aberto em outra 
   - O `iced_term` pede um resize a cada evento; ao host só vai uma mudança de tamanho.
   - Testes: uma aba do `iced_term` sobre o host recebe o que se digita, sai, e uma aba nova religa e mostra a tela
     no lugar certo (com uma saída que depende da largura); o fim da conexão vira `ChildExit` e `Exit`.
+- **2026-12-04, etapa 3:** com `persist`, também os **agentes** (do lançador e de pedidos) e a **tarefa** rodam no
+  host, e voltam ligados ao reabrir, sem perguntar.
+  - As abas salvas ganham os tipos `task` e `request` (só com `host`), o `hook` (o `IDETEA_TERMINAL` que o programa
+    recebeu) e o `status` (onde o script grava o código de saída). Um agente do lançador que ainda roda volta ligado;
+    um que morreu cai na pergunta de retomar do M2, como antes.
+  - **Pedidos:** a aba religada só volta se o pedido continua em `.idetea/agents/` e o status é `running` ou `exited`.
+    Com `running`, a IDE nova regrava o status com o pid dela, e quem espera no `idetea run` continua esperando. Um
+    pedido apagado, ou já dado por perdido, encerra o terminal no host.
+  - **Os hooks** de um terminal religado continuam gravando com o valor da IDE que o abriu. A IDE lê também os sinais
+    de IDEs que já fecharam e os entrega à aba que guardou esse valor.
+  - **Órfãos:** ao abrir, os terminais do projeto que rodam no host sem nenhuma aba (a IDE caiu antes de gravar as
+    abas, ou o arquivo delas sumiu) aparecem num diálogo: reconectar (cada um numa aba de shell, com o nome que a aba
+    tinha), encerrar ou deixar rodando. A paleta tem "Terminal: terminais da sessão anterior ainda rodando". O host
+    guarda esse nome (`title` no `spawn` e no `list`) e o `IDETEA_TERMINAL` do ambiente (`hook` no `list`), para os
+    hooks de um órfão religado chegarem à aba.
+  - Ao fechar a IDE, um agente ou uma tarefa que já terminou (o script só espera o Enter) é encerrado no host, para
+    não virar órfão.
+  - **Um programa de tela cheia religado travava a IDE ao abrir** (achado no teste manual, com o Claude Code). O
+    canal de eventos do `iced_term` tinha 100 lugares e o envio esperava por lugar, segurando o terminal. A tela
+    guardada (o `preamble`) e o redesenho ao religar faziam mais eventos do que isso antes de a IDE começar a lê-los,
+    e a IDE esperava pelo mesmo terminal. Agora o canal não tem limite, e as respostas às perguntas que estão na tela
+    guardada não vão ao programa (ver `crates/iced_term/UPSTREAM.md`).
+  - **Ainda não:** o `persist_days` (o host encerrar um terminal sem IDE há 7 dias) e o `idetea status` listar os
+    terminais vivos (etapa 4). A aba religada começa num tamanho provisório e só depois se ajusta à janela, o que
+    faz o programa redesenhar duas vezes.
+  - Testes: a lista de órfãos (sem aba, do projeto, rodando e não religados), as abas salvas novas, os sinais de uma
+    IDE que fechou, um `preamble` longo que não trava nem é respondido, e muitos eventos antes de alguém ler
+    que não prendem o terminal.
 
 ## O que fica de fora
 

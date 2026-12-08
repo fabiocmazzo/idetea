@@ -100,15 +100,21 @@ pub fn write(root: &Path, value: &str, signal: Signal) -> std::io::Result<()> {
     std::fs::rename(&tmp, dir.join(format!("{value}.json")))
 }
 
-/// Do lado da IDE: os sinais para as abas desta IDE (`pid`), por id do terminal. Cada arquivo lido é apagado.
-pub fn take(root: &Path, pid: u32) -> Vec<(u64, Signal)> {
+/// Do lado da IDE: os sinais para as abas desta IDE (`pid`) e os de IDEs que já fecharam (uma aba religada no
+/// `idetea pty-host` guarda o valor da IDE que a abriu, RFC 0024 M3), com o dono e o id do terminal. Cada arquivo
+/// lido é apagado.
+pub fn take(root: &Path, pid: u32) -> Vec<(u32, u64, Signal)> {
+    take_with(root, |owner| owner == pid || !crate::agents::alive(owner))
+}
+
+fn take_with(root: &Path, keep: impl Fn(u32) -> bool) -> Vec<(u32, u64, Signal)> {
     let Ok(entries) = std::fs::read_dir(dir(root)) else { return Vec::new() };
     let mut out = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(value) = name.to_str().and_then(|n| n.strip_suffix(".json")) else { continue };
         let Some((owner, id)) = parse_value(value) else { continue };
-        if owner != pid {
+        if !keep(owner) {
             continue;
         }
         let path = entry.path();
@@ -118,10 +124,15 @@ pub fn take(root: &Path, pid: u32) -> Vec<(u64, Signal)> {
             .and_then(|v| v.get("signal").and_then(|s| s.as_str()).and_then(Signal::parse));
         let _ = std::fs::remove_file(&path);
         if let Some(signal) = signal {
-            out.push((id, signal));
+            out.push((owner, id, signal));
         }
     }
     out
+}
+
+/// O dono e o id do terminal de um valor da variável (`None` se não vale).
+pub fn owner_and_id(value: &str) -> Option<(u32, u64)> {
+    parse_value(value)
 }
 
 #[cfg(test)]
@@ -151,10 +162,14 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         write(&root, "42-7", Signal::Asked).unwrap();
         write(&root, "43-1", Signal::TurnDone).unwrap();
-        assert_eq!(take(&root, 42), vec![(7, Signal::Asked)]);
-        assert!(take(&root, 42).is_empty(), "lido uma vez só");
-        assert_eq!(take(&root, 43), vec![(1, Signal::TurnDone)]);
+        assert_eq!(take_with(&root, |p| p == 42), vec![(42, 7, Signal::Asked)]);
+        assert!(take_with(&root, |p| p == 42).is_empty(), "lido uma vez só");
+        assert_eq!(take_with(&root, |p| p == 43), vec![(43, 1, Signal::TurnDone)]);
         assert!(dir(&root).join(".gitignore").exists());
+        // De uma IDE que já fechou (um terminal religado do host): chega a qualquer IDE; de uma aberta, não.
+        write(&root, "4000000000-5", Signal::Asked).unwrap();
+        write(&root, &format!("{}-6", std::process::id()), Signal::Asked).unwrap();
+        assert_eq!(take(&root, 42), vec![(4_000_000_000, 5, Signal::Asked)]);
         let _ = std::fs::remove_dir_all(&root);
     }
 

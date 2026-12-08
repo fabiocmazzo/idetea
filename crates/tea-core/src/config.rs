@@ -146,8 +146,9 @@ scrollback = 10000
 # Guardar o texto das abas ao fechar e mostrá-lo ao reabrir, acima do prompt novo. Desligado: o terminal tem
 # senhas, tokens e saídas de `env`, e a IDE não sabe o que é segredo. Fica fora do projeto, só você lê.
 keep_scrollback = false
-# Experimental (RFC 0024, M3): os shells rodam num processo à parte (`idetea pty-host`) e continuam vivos quando a
-# IDE fecha; ao reabrir o projeto, cada aba volta ligada ao mesmo shell. Fechar a aba encerra o shell. Linux e macOS.
+# Experimental (RFC 0024, M3): os terminais (shells, agentes, a tarefa e os pedidos) rodam num processo à parte
+# (`idetea pty-host`) e continuam vivos quando a IDE fecha; ao reabrir o projeto, cada aba volta ligada ao mesmo
+# programa. Fechar a aba encerra o programa. Linux e macOS.
 persist = false
 
 # Busca no projeto (painel de baixo).
@@ -445,7 +446,7 @@ pub struct TerminalConfig {
     pub scrollback: usize,
     /// Guarda o texto das abas ao fechar e o mostra ao reabrir (RFC 0024, M2). Desligado por padrão.
     pub keep_scrollback: bool,
-    /// Os shells rodam no `idetea pty-host` e sobrevivem à IDE (RFC 0024, M3). Experimental, desligado por padrão.
+    /// Os terminais rodam no `idetea pty-host` e sobrevivem à IDE (RFC 0024, M3). Experimental, desligado por padrão.
     pub persist: bool,
 }
 

@@ -158,6 +158,7 @@ mod tests {
     use crate::backend::Backend;
     use crate::settings::BackendSettings;
     use alacritty_terminal::event::Event as TermEvent;
+    use std::io::Read;
     use std::time::{Duration, Instant};
 
     struct Fake;
@@ -173,7 +174,7 @@ mod tests {
     #[test]
     fn the_end_of_the_connection_is_the_end_of_the_program() {
         let (ours, theirs) = UnixStream::pair().unwrap();
-        let (tx, mut rx) = tokio::sync::mpsc::channel(100);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let settings = BackendSettings {
             remote: Some(RemoteSlot::new(Remote { data: ours, pid: None, size: None, control: Box::new(Fake) })),
             ..BackendSettings::default()
@@ -198,5 +199,71 @@ mod tests {
             }
         }
         panic!("no Exit: {seen:?}");
+    }
+
+    /// A long preamble (a full-screen program replayed from the host) makes many events before anyone reads them:
+    /// creating the terminal must not wait for a reader, and the program does not get the answers to the queries it
+    /// made long ago.
+    #[test]
+    fn a_long_preamble_does_not_block_and_is_not_answered() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut preamble = Vec::new();
+        for i in 0..1000 {
+            preamble.extend(format!("\x1b]0;titulo {i}\x07\x1b[c\x1b[6nlinha {i}\r\n").into_bytes());
+        }
+        let settings = BackendSettings {
+            preamble,
+            remote: Some(RemoteSlot::new(Remote { data: ours, pid: None, size: None, control: Box::new(Fake) })),
+            ..BackendSettings::default()
+        };
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let backend = Backend::new(1, tx, settings);
+            let _ = done_tx.send(backend.map(|b| b.text(5)));
+        });
+        let text = done_rx.recv_timeout(Duration::from_secs(10)).expect("Backend::new waited for a reader");
+        assert!(text.unwrap().contains("linha 999"));
+        let mut events = Vec::new();
+        while let Ok(e) = rx.try_recv() {
+            events.push(e);
+        }
+        assert!(!events.iter().any(|e| matches!(e, TermEvent::PtyWrite(_))), "nothing answered");
+        theirs.set_nonblocking(true).unwrap();
+        let mut buf = [0u8; 64];
+        // The tab is already gone (the backend dropped in the thread): the stream may have ended (`Ok(0)`) or not
+        // (`WouldBlock`), but no byte reached the program.
+        let got = (&theirs).read(&mut buf);
+        assert!(matches!(got, Ok(0)) || matches!(&got, Err(e) if e.kind() == ErrorKind::WouldBlock), "the program got {got:?}");
+    }
+
+    /// Live output that makes many events before anyone reads them (a full-screen program redrawing as the tab
+    /// reconnects, while the IDE is still opening): the loop must not stop holding the terminal, or whoever locks it
+    /// next (a resize, another tab) waits forever.
+    #[test]
+    fn many_events_before_anyone_reads_do_not_hold_the_terminal() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let settings = BackendSettings {
+            remote: Some(RemoteSlot::new(Remote { data: ours, pid: None, size: None, control: Box::new(Fake) })),
+            ..BackendSettings::default()
+        };
+        let backend = Backend::new(1, tx, settings).unwrap();
+        let mut output = Vec::new();
+        for i in 0..2000 {
+            output.extend(format!("\x1b]0;titulo {i}\x07\x07linha {i}\r\n").into_bytes());
+        }
+        (&theirs).write_all(&output).unwrap();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let end = Instant::now() + Duration::from_secs(10);
+            while !backend.text(5).contains("linha 1999") && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let _ = done_tx.send(backend.text(5));
+        });
+        let text = done_rx.recv_timeout(Duration::from_secs(15)).expect("the terminal stayed locked");
+        assert!(text.contains("linha 1999"), "{text}");
+        drop((rx, theirs));
     }
 }

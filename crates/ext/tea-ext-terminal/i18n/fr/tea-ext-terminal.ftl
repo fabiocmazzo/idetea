@@ -79,6 +79,7 @@ terminal-find-none = Aucun résultat
 terminal-find-close = Fermer la recherche
 cmd-terminal-split = Terminal : diviser (ou réunir)
 cmd-terminal-resume = Terminal : reprendre les agents de la session précédente
+cmd-terminal-orphans = Terminal : terminaux de la session précédente encore en cours
 terminal-resume-nothing = Aucun agent de la session précédente en attente.
 terminal-resume-title = Reprendre les agents ?
 terminal-resume-message = { $count ->
@@ -92,6 +93,16 @@ terminal-resume-pick-placeholder = Agent à reprendre…
 terminal-resume-same = même conversation
 terminal-resume-new = nouvelle conversation
 terminal-resume-failed = Impossible de reprendre la conversation de { $title } (code { $code }). Ouvrez-en une nouvelle avec « Agents : lancer… » (Ctrl+Shift+A).
+terminal-orphans-title = Terminaux de la session précédente
+terminal-orphans-message = { $count ->
+    [one] 1 terminal d’une session précédente tourne encore : { $names }.
+   *[other] { $count } terminaux d’une session précédente tournent encore : { $names }.
+}
+terminal-orphans-attach = Reconnecter
+terminal-orphans-kill = Les arrêter
+terminal-orphans-leave = Les laisser tourner
+terminal-orphans-unnamed = terminal { $id }
+terminal-orphans-nothing = Aucun terminal de la session précédente ne tourne sans onglet.
 terminal-previous-session = — session précédente, { $when } —
 agent-request-ignored = Champs inconnus de cette version (ignorés) : { $fields }
 agent-intro-sent = Message initial envoyé à l'agent (sa première fois dans ce projet). Changez le texte dans [agents] first_message.

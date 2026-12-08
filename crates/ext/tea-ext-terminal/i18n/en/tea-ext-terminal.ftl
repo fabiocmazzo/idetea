@@ -79,6 +79,7 @@ terminal-find-none = No matches
 terminal-find-close = Close find
 cmd-terminal-split = Terminal: split (or unsplit)
 cmd-terminal-resume = Terminal: resume agents from the last session
+cmd-terminal-orphans = Terminal: terminals from the last session still running
 terminal-resume-nothing = No agents from the last session waiting.
 terminal-resume-title = Resume the agents?
 terminal-resume-message = { $count ->
@@ -92,6 +93,16 @@ terminal-resume-pick-placeholder = Agent to resume…
 terminal-resume-same = same conversation
 terminal-resume-new = new conversation
 terminal-resume-failed = Could not resume the conversation of { $title } (code { $code }). Start a new one with "Agents: launch…" (Ctrl+Shift+A).
+terminal-orphans-title = Terminals from the last session
+terminal-orphans-message = { $count ->
+    [one] 1 terminal from a previous session is still running: { $names }.
+   *[other] { $count } terminals from a previous session are still running: { $names }.
+}
+terminal-orphans-attach = Reconnect
+terminal-orphans-kill = End them
+terminal-orphans-leave = Leave running
+terminal-orphans-unnamed = terminal { $id }
+terminal-orphans-nothing = No terminal from the last session is running without a tab.
 terminal-previous-session = — previous session, { $when } —
 agent-request-ignored = Fields this version doesn't know (ignored): { $fields }
 agent-intro-sent = First message sent to the agent (its first time in this project). Change the text in [agents] first_message.

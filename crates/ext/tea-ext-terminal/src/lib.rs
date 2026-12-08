@@ -138,8 +138,12 @@ pub enum Message {
     ActivityTick,
     /// Um agente aberto pelo lançador pode ter gravado o código de saída.
     ExitPoll,
-    /// Sinais dos hooks dos agentes para as abas (pelo id do terminal).
-    Signals(Vec<(u64, tab_hooks::Signal)>),
+    /// Sinais dos hooks dos agentes para as abas: o pid da IDE que abriu o terminal e o id dele nela.
+    Signals(Vec<(u32, u64, tab_hooks::Signal)>),
+    /// Religa estes terminais do host que nenhuma aba reclamou (RFC 0024, M3), cada um numa aba.
+    OrphansAttach(Vec<u64>),
+    /// Encerra estes terminais do host.
+    OrphansKill(Vec<u64>),
     /// Mostra a aba deste terminal (da paleta "ir para…").
     ShowId(u64),
     /// Abre a escolha do nome da aba deste terminal (duplo clique ou paleta).
@@ -175,6 +179,19 @@ struct TaskTerm {
     /// Onde o script grava o código, antes de esperar o Enter.
     status_path: PathBuf,
     reported: bool,
+    /// Com `[terminal] persist`: o id dela no `idetea pty-host`.
+    host: Option<u64>,
+}
+
+/// O terminal `id` do host saiu de uma aba (fechada, reiniciada ou o programa terminou): o host o encerra e esquece.
+/// Fechar a IDE não passa por aqui, e ele continua no host.
+fn forget_host(id: Option<u64>) {
+    #[cfg(unix)]
+    if let Some(id) = id {
+        host::kill(id);
+    }
+    #[cfg(not(unix))]
+    let _ = id;
 }
 
 /// Um shell numa aba: o número fica o mesmo enquanto a aba existir ("Terminal 2").
@@ -186,13 +203,9 @@ struct Shell {
 }
 
 impl Shell {
-    /// A aba saiu (fechada, reiniciada ou o shell terminou): o host encerra e esquece o terminal. Fechar a IDE não
-    /// passa por aqui, e o shell continua no host.
+    /// A aba saiu: ver [`forget_host`].
     fn forget(&self) {
-        #[cfg(unix)]
-        if let Some(id) = self.host {
-            host::kill(id);
-        }
+        forget_host(self.host);
     }
 }
 
@@ -223,6 +236,8 @@ struct AgentTerm {
     last_output: Option<Instant>,
     /// Texto do `Ctrl+L` esperando o agente subir, e desde quando.
     paste: Option<(String, Instant)>,
+    /// Com `[terminal] persist`: o id dele no `idetea pty-host`.
+    host: Option<u64>,
 }
 
 impl AgentTerm {
@@ -242,6 +257,7 @@ impl AgentTerm {
             branch: None,
             session: None,
             resumed_at: None,
+            host: None,
         }
     }
 
@@ -268,6 +284,11 @@ impl AgentTerm {
         now.duration_since(*since) >= PASTE_MAX_WAIT
             || self.last_output.is_some_and(|t| now.duration_since(t) >= PASTE_QUIET && now.duration_since(*since) >= PASTE_QUIET)
     }
+}
+
+/// Como um órfão do host aparece: o nome que a aba tinha, ou "terminal <id>".
+fn orphan_label(id: u64, title: &str) -> String {
+    if title.is_empty() { fl!("terminal-orphans-unnamed", id = id) } else { title.to_string() }
 }
 
 /// Linhas de cada aba guardadas com `keep_scrollback`.
@@ -361,8 +382,12 @@ pub struct TerminalExtension {
     keep_scrollback: bool,
     /// A saída que o próximo terminal mostra antes do programa (o texto da sessão anterior).
     next_preamble: Vec<u8>,
-    /// `[terminal] persist`: os shells novos abrem no `idetea pty-host` (RFC 0024, M3).
+    /// `[terminal] persist`: os terminais novos abrem no `idetea pty-host` (RFC 0024, M3).
     persist: bool,
+    /// Terminais religados do host: o `IDETEA_TERMINAL` que eles receberam de outra IDE, pelo id do terminal aqui.
+    hooks: BTreeMap<u64, String>,
+    /// Terminais do host que nenhuma aba reclamou ao abrir (id, nome e `IDETEA_TERMINAL`), esperando o usuário.
+    orphans: Vec<(u64, String, String)>,
     /// A última busca não achou nada (o campo avisa).
     find_missing: bool,
     /// Painel dividido (RFC 0024, M1.3): o terminal do lado sem foco. O lado com foco é o `shown`.
@@ -470,6 +495,8 @@ impl Default for TerminalExtension {
             keep_scrollback: false,
             next_preamble: Vec::new(),
             persist: false,
+            hooks: BTreeMap::new(),
+            orphans: Vec::new(),
             split: None,
         }
     }
@@ -546,7 +573,7 @@ impl TerminalExtension {
         self.next_id += 1;
         let shell = default_shell();
         let mut settings = self.settings(shell, Vec::new(), dir);
-        let host = self.open_in_host(&mut settings, reattach, ctx);
+        let host = self.open_in_host(&mut settings, reattach, "", ctx);
         match self.new_terminal(settings) {
             Ok(term) => {
                 // A numeração recomeça quando não sobra nenhum.
@@ -559,35 +586,51 @@ impl TerminalExtension {
                 true
             }
             Err(e) => {
-                #[cfg(unix)]
-                if let Some(id) = host {
-                    host::kill(id);
-                }
+                forget_host(host);
                 ctx.notify(fl!("terminal-start-error", error = e.to_string()));
                 false
             }
         }
     }
 
-    /// Com `persist`, põe o programa de `settings` no host (ou religa a `reattach`) e devolve o id dele no host. Sem
-    /// host (desligado, Windows ou um erro, que vira um aviso), o terminal abre aqui, como sempre.
+    /// Com `persist`, põe o programa de `settings` no host (ou religa a `reattach`, se ele ainda roda) e devolve o
+    /// id dele no host. Sem host (desligado, Windows ou um erro, que vira um aviso), o terminal abre aqui.
+    fn open_in_host(&mut self, settings: &mut Settings, reattach: Option<u64>, title: &str, ctx: &mut Context) -> Option<u64> {
+        if let Some(id) = reattach
+            && self.reattach(settings, id)
+        {
+            return Some(id);
+        }
+        self.spawn_in_host(settings, title, ctx)
+    }
+
+    /// Liga `settings` ao terminal `id` do host, se ele ainda roda e não está ligado em outra janela. A tela que o
+    /// host guardou vira o `preamble` (no lugar do texto do `keep_scrollback`).
     #[cfg(unix)]
-    fn open_in_host(&mut self, settings: &mut Settings, reattach: Option<u64>, ctx: &mut Context) -> Option<u64> {
+    fn reattach(&mut self, settings: &mut Settings, id: u64) -> bool {
+        let Ok(opened) = host::attach(id) else { return false };
+        self.next_preamble = opened.buffered;
+        settings.backend.remote = Some(iced_term::remote::RemoteSlot::new(opened.remote));
+        true
+    }
+
+    #[cfg(not(unix))]
+    fn reattach(&mut self, _: &mut Settings, _: u64) -> bool {
+        false
+    }
+
+    /// Com `persist`, abre o programa de `settings` no host, com o nome `title` (o da aba).
+    #[cfg(unix)]
+    fn spawn_in_host(&mut self, settings: &mut Settings, title: &str, ctx: &mut Context) -> Option<u64> {
         if !self.persist {
             return None;
         }
         let back = &mut settings.backend;
-        if let Some(opened) = reattach.and_then(|id| host::attach(id).ok()) {
-            // A tela de verdade volta: o texto guardado da sessão anterior não faz falta.
-            self.next_preamble = opened.buffered;
-            back.remote = Some(iced_term::remote::RemoteSlot::new(opened.remote));
-            return Some(opened.id);
-        }
         self.tab_env(&mut back.env);
         let cwd = back.working_directory.clone().unwrap_or_else(|| self.root.clone());
-        match host::spawn(&back.program, &back.args, &cwd, &back.env, &self.root) {
+        match host::spawn(&back.program, &back.args, &cwd, &back.env, &self.root, title) {
             Ok(opened) => {
-                // O que o shell escreveu antes de a aba ligar (o primeiro prompt).
+                // O que o programa escreveu antes de a aba ligar (o primeiro prompt).
                 self.next_preamble.extend(opened.buffered);
                 back.remote = Some(iced_term::remote::RemoteSlot::new(opened.remote));
                 Some(opened.id)
@@ -600,8 +643,24 @@ impl TerminalExtension {
     }
 
     #[cfg(not(unix))]
-    fn open_in_host(&mut self, _: &mut Settings, _: Option<u64>, _: &mut Context) -> Option<u64> {
+    fn spawn_in_host(&mut self, _: &mut Settings, _: &str, _: &mut Context) -> Option<u64> {
         None
+    }
+
+    /// Um terminal novo ligado ao terminal `id` do host (para religar uma aba salva ou um órfão), ou `None` se ele
+    /// não roda mais.
+    fn reattached(&mut self, id: u64, cwd: &Path) -> Option<Terminal> {
+        self.next_id += 1;
+        let mut settings = self.settings(String::new(), Vec::new(), cwd);
+        if !self.reattach(&mut settings, id) {
+            return None;
+        }
+        self.new_terminal(settings).ok()
+    }
+
+    /// O `IDETEA_TERMINAL` do terminal `id`: o desta IDE, ou o da IDE que o abriu, se ele foi religado.
+    fn hook_of(&self, id: u64) -> String {
+        self.hooks.get(&id).cloned().unwrap_or_else(|| tab_hooks::env_value(std::process::id(), id))
     }
 
     /// O ambiente que diz a cada aba quem ela é.
@@ -634,18 +693,20 @@ impl TerminalExtension {
     /// Roda uma tarefa num terminal novo (a anterior, se ainda rodava, é encerrada).
     fn run_task(&mut self, name: &str, command: &str, cwd: &Path, done: &str, ctx: &mut Context) -> Task<Message> {
         self.next_id += 1;
-        self.task = None;
+        if let Some(previous) = self.task.take() {
+            forget_host(previous.host);
+        }
         let (before, after) = done.split_once("{code}").unwrap_or((done, ""));
         let status_path = std::env::temp_dir().join(format!("idetea-task-{}-{}.json", std::process::id(), self.next_id));
         let _ = std::fs::remove_file(&status_path);
         #[cfg(unix)]
-        let settings = {
+        let mut settings = {
             let status = status_path.to_string_lossy().into_owned();
             let args = ["-c", TASK_SCRIPT, "sh", command, before, after, &status].map(str::to_string).to_vec();
             self.settings("/bin/sh".into(), args, cwd)
         };
         #[cfg(windows)]
-        let settings = {
+        let mut settings = {
             let ps = tea_core::os::find_in_path("pwsh.exe")
                 .or_else(|| tea_core::os::find_in_path("powershell.exe"))
                 .map(|p| p.to_string_lossy().into_owned())
@@ -658,14 +719,16 @@ impl TerminalExtension {
             s.backend.env.insert("IDETEA_STATUS".into(), status_path.to_string_lossy().into_owned());
             s
         };
+        let host = self.spawn_in_host(&mut settings, name, ctx);
         match self.new_terminal(settings) {
             Ok(term) => {
-                self.task = Some(TaskTerm { term, name: name.to_string(), status_path, reported: false });
+                self.task = Some(TaskTerm { term, name: name.to_string(), status_path, reported: false, host });
                 self.shown = Shown::Task;
                 ctx.show_panel(PANEL);
                 Task::batch([self.focus_current(), later(TASK_POLL, Message::TaskPoll)])
             }
             Err(e) => {
+                forget_host(host);
                 ctx.notify(fl!("terminal-task-error", error = e.to_string()));
                 Task::none()
             }
@@ -746,13 +809,13 @@ impl TerminalExtension {
         let status_path = std::env::temp_dir().join(format!("idetea-agent-{}-{}.json", std::process::id(), self.next_id));
         let _ = std::fs::remove_file(&status_path);
         #[cfg(unix)]
-        let settings = {
+        let mut settings = {
             let status = status_path.to_string_lossy().into_owned();
             let args = ["-c", TASK_SCRIPT, "sh", &run, before, after, &status].map(str::to_string).to_vec();
             self.settings("/bin/sh".into(), args, &cwd)
         };
         #[cfg(windows)]
-        let settings = {
+        let mut settings = {
             let ps = tea_core::os::find_in_path("pwsh.exe")
                 .or_else(|| tea_core::os::find_in_path("powershell.exe"))
                 .map(|p| p.to_string_lossy().into_owned())
@@ -765,6 +828,7 @@ impl TerminalExtension {
             s.backend.env.insert("IDETEA_STATUS".into(), status_path.to_string_lossy().into_owned());
             s
         };
+        let host = self.spawn_in_host(&mut settings, title, ctx);
         match self.new_terminal(settings) {
             Ok(term) => {
                 let watching = !self.exit_watch.is_empty();
@@ -774,6 +838,7 @@ impl TerminalExtension {
                 let mut agent = AgentTerm::new(term, name, title.to_string(), command.to_string(), true, self.clock);
                 agent.worktree_on_close = branch.is_some();
                 agent.branch = branch.map(str::to_string);
+                agent.host = host;
                 // A mensagem inicial colada vem antes de um `Ctrl+L` que esperava a aba.
                 let waiting = self.waiting_paste.take().filter(|(_, at)| at.elapsed() < PASTE_KEEP).map(|(text, _)| text);
                 let paste = match (pasted, waiting) {
@@ -793,6 +858,7 @@ impl TerminalExtension {
                 Task::batch([self.focus_current(), tick, poll])
             }
             Err(e) => {
+                forget_host(host);
                 ctx.notify(fl!("terminal-task-error", error = e.to_string()));
                 Task::none()
             }
@@ -894,12 +960,17 @@ impl TerminalExtension {
     fn close_current(&mut self, ctx: &mut Context) -> Task<Message> {
         // Soltar o terminal encerra o processo.
         match self.shown {
-            Shown::Task => self.task = None,
+            Shown::Task => {
+                if let Some(task) = self.task.take() {
+                    forget_host(task.host);
+                }
+            }
             Shown::Shell(i) if i < self.shells.len() => {
                 self.shells.remove(i).forget();
             }
             Shown::Agent(i) if i < self.agents.len() => {
                 let agent = self.agents.remove(i);
+                forget_host(agent.host);
                 // Fechado antes do fim: quem pediu fica sabendo.
                 if !agent.detached && agents::read_status(&self.root, &agent.name).is_some_and(|d| d.state == "running") {
                     let _ = agents::write_status(&self.root, &agent.name, &agents::State::Closed);
@@ -943,7 +1014,7 @@ impl TerminalExtension {
                     agent.worktree_on_close = had_worktree;
                     continue;
                 }
-                self.agents.remove(i);
+                forget_host(self.agents.remove(i).host);
                 if let Shown::Agent(s) = self.shown
                     && s > i
                 {
@@ -1111,15 +1182,19 @@ impl TerminalExtension {
         };
         let answer = agents::answer_path(&self.root, &request.name).to_string_lossy().into_owned();
         settings.backend.env.insert("IDETEA_ANSWER".into(), answer);
+        let host = self.spawn_in_host(&mut settings, &request.title, ctx);
         match self.new_terminal(settings) {
             Ok(term) => {
                 self.clock += 1;
-                self.agents.push(AgentTerm::new(term, request.name, request.title, request.command, false, self.clock));
+                let mut agent = AgentTerm::new(term, request.name, request.title, request.command, false, self.clock);
+                agent.host = host;
+                self.agents.push(agent);
                 self.shown = Shown::Agent(self.agents.len() - 1);
                 ctx.show_panel(PANEL);
                 self.focus_current()
             }
             Err(e) => {
+                forget_host(host);
                 let _ = agents::write_status(&self.root, &request.name, &agents::State::Invalid(e.to_string()));
                 ctx.notify(fl!("terminal-task-error", error = e.to_string()));
                 self.after_removal(ctx)
@@ -1367,17 +1442,20 @@ impl TerminalExtension {
         Task::none()
     }
 
-    /// As abas que valem a pena reabrir: os shells e os agentes do lançador ainda vivos, mais os da sessão anterior
-    /// que o usuário ainda não respondeu (fechar a IDE antes de responder não os perde).
+    /// As abas que valem a pena reabrir: os shells e os agentes do lançador ainda vivos; com `persist`, também a
+    /// tarefa e os agentes de pedidos que ainda rodam no host; mais os agentes da sessão anterior que o usuário ainda
+    /// não respondeu (fechar a IDE antes de responder não os perde).
     fn snapshot(&self) -> saved::Saved {
         let current = self.current().map(|t| t.id);
         let beside = |id: u64| self.split.filter(|s| s.other == id).map(|s| s.right);
+        let hook = |host: Option<u64>, id: u64| host.map(|_| self.hook_of(id));
         let shells = self.shells.iter().map(|s| saved::Tab {
             name: self.names.get(&s.term.id).cloned(),
             dir: s.term.shell_pid().and_then(tea_core::os::process_cwd).filter(|d| *d != self.root && d.is_dir()),
             active: current == Some(s.term.id),
             beside: beside(s.term.id),
             host: s.host,
+            hook: hook(s.host, s.term.id),
             ..saved::Tab::default()
         });
         let agents = self.agents.iter().filter(|a| a.launched && !a.ended).map(|a| saved::Tab {
@@ -1389,13 +1467,45 @@ impl TerminalExtension {
             session: a.session.clone(),
             active: current == Some(a.term.id),
             beside: beside(a.term.id),
+            host: a.host,
+            hook: hook(a.host, a.term.id),
+            status: a.host.and(self.exit_watch.iter().find(|(id, _)| *id == a.term.id).map(|(_, p)| p.clone())),
             ..saved::Tab::default()
         });
-        saved::Saved { root: self.root.clone(), tabs: shells.chain(agents).chain(self.to_resume.iter().cloned()).collect() }
+        let task = self.task.iter().filter(|t| t.host.is_some() && !t.reported).map(|t| saved::Tab {
+            kind: saved::Kind::Task,
+            name: self.names.get(&t.term.id).cloned(),
+            title: t.name.clone(),
+            active: current == Some(t.term.id),
+            beside: beside(t.term.id),
+            host: t.host,
+            hook: hook(t.host, t.term.id),
+            status: Some(t.status_path.clone()),
+            ..saved::Tab::default()
+        });
+        let requests = self.requests_to_keep().map(|a| saved::Tab {
+            kind: saved::Kind::Request,
+            name: self.names.get(&a.term.id).cloned(),
+            title: a.title.clone(),
+            command: a.command.clone(),
+            active: current == Some(a.term.id),
+            beside: beside(a.term.id),
+            host: a.host,
+            hook: hook(a.host, a.term.id),
+            request: Some(a.name.clone()),
+            ..saved::Tab::default()
+        });
+        let tabs = shells.chain(agents).chain(task).chain(requests).chain(self.to_resume.iter().cloned()).collect();
+        saved::Saved { root: self.root.clone(), tabs }
+    }
+
+    /// Os agentes de pedidos que voltam ao reabrir: rodando no host, com o pedido ainda de pé.
+    fn requests_to_keep(&self) -> impl Iterator<Item = &AgentTerm> + '_ {
+        self.agents.iter().filter(|a| !a.launched && !a.detached && !a.ended && a.host.is_some())
     }
 
     /// Ao fechar, com `keep_scrollback`: o texto de cada aba, na ordem de [`Self::snapshot`]. Desligado, apaga o
-    /// que houver.
+    /// que houver. Uma aba no host não precisa: a tela volta dele.
     fn save_texts(&self) {
         let Some(path) = &self.saved_path else { return };
         let dir = saved::Saved::text_dir(path);
@@ -1405,10 +1515,22 @@ impl TerminalExtension {
         }
         let shells = self.shells.iter().map(|s| Some(s.term.text(KEEP_LINES)));
         let agents = self.agents.iter().filter(|a| a.launched && !a.ended).map(|a| Some(a.term.text(KEEP_LINES)));
+        let task = self.task.iter().filter(|t| t.host.is_some() && !t.reported).map(|_| None);
+        let requests = self.requests_to_keep().map(|_| None);
         // Os que esperavam resposta guardam o texto que trouxeram (sem a linha de separação, que volta nova).
         let waiting = self.to_resume.iter().map(|t| t.text.as_ref().map(|b| previous_text(b)));
-        let texts: Vec<Option<String>> = shells.chain(agents).chain(waiting).collect();
+        let texts: Vec<Option<String>> = shells.chain(agents).chain(task).chain(requests).chain(waiting).collect();
         saved::write_texts(&dir, &texts);
+    }
+
+    /// Ao fechar: os terminais do host que não voltam (um agente ou uma tarefa que já terminou e só espera o Enter)
+    /// são encerrados, para não sobrar órfão.
+    fn forget_finished(&self) {
+        let agents = self.agents.iter().filter(|a| a.ended || a.detached && !a.launched).map(|a| a.host);
+        let task = self.task.iter().filter(|t| t.reported).map(|t| t.host);
+        for host in agents.chain(task) {
+            forget_host(host);
+        }
     }
 
     /// Grava as abas se mudaram desde a última vez.
@@ -1422,12 +1544,16 @@ impl TerminalExtension {
     }
 
     /// Reabre o que estava aberto: os shells voltam sozinhos; os agentes esperam o usuário (um agente roda comandos,
-    /// e nada roda sem ele ver).
-    fn restore(&mut self, saved: saved::Saved, ctx: &mut Context) {
+    /// e nada roda sem ele ver). Com `persist`, o que ainda roda no host volta ligado, sem perguntar: shells,
+    /// agentes, a tarefa e os pedidos. Depois, os terminais do host que nenhuma aba reclamou.
+    fn restore(&mut self, saved: saved::Saved, ctx: &mut Context) -> Task<Message> {
         let mut active = None;
         let mut beside = None;
+        let mut polls = Vec::new();
+        let mut requests = None;
         for tab in saved.tabs {
-            match tab.kind {
+            let (name, hook, is_active, side, host_id) = (tab.name.clone(), tab.hook.clone(), tab.active, tab.beside, tab.host);
+            let shown = match tab.kind {
                 saved::Kind::Shell => {
                     self.next_preamble = tab.text.unwrap_or_default();
                     // A pasta que sumiu (ou é de outro lugar que não existe mais) vira a raiz.
@@ -1435,25 +1561,190 @@ impl TerminalExtension {
                     if !self.start_shell(&dir, tab.host, ctx) {
                         continue;
                     }
-                    let Some(id) = self.shells.last().map(|s| s.term.id) else { continue };
-                    if let Some(name) = tab.name {
-                        self.names.insert(id, name);
+                    Shown::Shell(self.shells.len() - 1)
+                }
+                saved::Kind::Agent => match tab.host.and_then(|id| self.reattached(id, &self.root.clone())) {
+                    Some(term) => {
+                        let branch = tab.worktree.clone();
+                        let name = match &branch {
+                            Some(b) => worktree_name(b),
+                            None => format!("launch-{}", term.id),
+                        };
+                        if let Some(status) = tab.status {
+                            if self.exit_watch.is_empty() {
+                                polls.push(later(TASK_POLL, Message::ExitPoll));
+                            }
+                            self.exit_watch.push((term.id, status));
+                        }
+                        self.clock += 1;
+                        let mut agent = AgentTerm::new(term, name, tab.title, tab.command, true, self.clock);
+                        agent.worktree_on_close = branch.is_some();
+                        agent.branch = branch;
+                        agent.session = tab.session;
+                        agent.host = tab.host;
+                        self.agents.push(agent);
+                        Shown::Agent(self.agents.len() - 1)
                     }
-                    if tab.active {
-                        active = Some(self.shells.len() - 1);
+                    None => {
+                        self.to_resume.push(tab);
+                        continue;
                     }
-                    if let Some(right) = tab.beside {
-                        beside = Some(Split { other: id, right });
+                },
+                saved::Kind::Task => {
+                    let Some(term) = tab.host.and_then(|id| self.reattached(id, &self.root.clone())) else { continue };
+                    let reported = tab.status.is_none();
+                    let status_path = tab.status.unwrap_or_default();
+                    self.task = Some(TaskTerm { term, name: tab.title, status_path, reported, host: tab.host });
+                    if !reported {
+                        polls.push(later(TASK_POLL, Message::TaskPoll));
+                    }
+                    Shown::Task
+                }
+                saved::Kind::Request => {
+                    let found = requests.get_or_insert_with(|| agents::scan(&self.root));
+                    let request = tab.request.as_ref().and_then(|n| found.get(n)).and_then(|r| r.as_ref().ok()).cloned();
+                    match self.reattach_request(tab.host, request) {
+                        Some(i) => Shown::Agent(i),
+                        None => continue,
                     }
                 }
-                saved::Kind::Agent => self.to_resume.push(tab),
+            };
+            let Some(id) = self.terms_of(shown) else { continue };
+            if let Some(name) = name {
+                self.names.insert(id, name);
+            }
+            // Religado ao host: os hooks dele ainda usam o valor da IDE que o abriu.
+            if let Some(hook) = hook
+                && host_id.is_some()
+                && self.host_of(id) == host_id
+            {
+                self.hooks.insert(id, hook);
+            }
+            if is_active {
+                active = Some(shown);
+            }
+            if let Some(right) = side {
+                beside = Some(Split { other: id, right });
             }
         }
-        if !self.shells.is_empty() {
-            self.shown = Shown::Shell(active.unwrap_or(0));
+        if let Some(shown) = active.or_else(|| (!self.shells.is_empty()).then_some(Shown::Shell(0))) {
+            self.shown = shown;
+        } else if !self.agents.is_empty() {
+            self.shown = Shown::Agent(0);
+        } else if self.task.is_some() {
+            self.shown = Shown::Task;
         }
         self.split = beside.filter(|s| self.current().is_some_and(|t| t.id != s.other));
-        self.ask_resume(ctx);
+        self.find_orphans();
+        if self.to_resume.is_empty() {
+            self.ask_orphans(ctx);
+        } else {
+            self.ask_resume(ctx);
+        }
+        Task::batch(polls)
+    }
+
+    /// O id do terminal de uma aba.
+    fn terms_of(&self, shown: Shown) -> Option<u64> {
+        match shown {
+            Shown::Shell(i) => self.shells.get(i).map(|s| s.term.id),
+            Shown::Agent(i) => self.agents.get(i).map(|a| a.term.id),
+            Shown::Task => self.task.as_ref().map(|t| t.term.id),
+            Shown::Request => None,
+        }
+    }
+
+    /// O id no host do terminal `id` desta IDE.
+    fn host_of(&self, id: u64) -> Option<u64> {
+        let shells = self.shells.iter().map(|s| (s.term.id, s.host));
+        let agents = self.agents.iter().map(|a| (a.term.id, a.host));
+        let task = self.task.iter().map(|t| (t.term.id, t.host));
+        shells.chain(agents).chain(task).find(|(t, _)| *t == id).and_then(|(_, h)| h)
+    }
+
+    /// Religa o agente de um pedido que ainda roda no host, se o pedido continua de pé: a IDE passa a ser a dona
+    /// dele (o status volta a `running` com o pid desta). Um pedido que sumiu (quem pediu apagou) ou que outra IDE
+    /// já deu por perdido encerra o terminal. Devolve a posição da aba.
+    fn reattach_request(&mut self, host: Option<u64>, request: Option<agents::Request>) -> Option<usize> {
+        let id = host?;
+        let status = request.as_ref().and_then(|r| agents::read_status(&self.root, &r.name));
+        let state = status.as_ref().map(|d| d.state.as_str());
+        let Some(request) = request.filter(|_| matches!(state, Some("running" | "exited"))) else {
+            forget_host(Some(id));
+            return None;
+        };
+        let term = self.reattached(id, &self.root.clone())?;
+        if state == Some("running") {
+            let extra = agents::extra(&request.name, request.worktree.as_deref());
+            let _ = agents::write_status_with(&self.root, &request.name, &agents::State::Running, &extra);
+        }
+        self.handled.insert(request.name.clone(), Ok(request.clone()));
+        self.clock += 1;
+        let mut agent = AgentTerm::new(term, request.name, request.title, request.command, false, self.clock);
+        agent.host = Some(id);
+        // Terminou com a IDE fechada: o script só espera o Enter.
+        if let Some(code) = status.filter(|d| d.state == "exited").map(|d| d.code.unwrap_or(1)) {
+            agent.ended = true;
+            self.activity.entry(agent.term.id).or_default().exited(code);
+        }
+        self.agents.push(agent);
+        Some(self.agents.len() - 1)
+    }
+
+    /// Guarda os terminais do host deste projeto que ainda rodam sem nenhuma aba (a IDE caiu antes de gravar as
+    /// abas, ou as abas foram apagadas).
+    fn find_orphans(&mut self) {
+        #[cfg(unix)]
+        {
+            let known: Vec<u64> = self.shells.iter().map(|s| s.host).chain(self.agents.iter().map(|a| a.host)).chain(self.task.iter().map(|t| t.host)).flatten().collect();
+            self.orphans = host::orphans(&self.root, &known).into_iter().map(|o| (o.id, o.title, o.hook)).collect();
+        }
+    }
+
+    /// Pergunta o que fazer com os órfãos, se houver.
+    fn ask_orphans(&self, ctx: &mut Context) {
+        if self.orphans.is_empty() {
+            return;
+        }
+        let ids: Vec<u64> = self.orphans.iter().map(|(id, ..)| *id).collect();
+        let names: Vec<String> = self.orphans.iter().map(|(id, title, _)| orphan_label(*id, title)).collect();
+        ctx.show_dialog(
+            tea_core::Dialog::new(
+                fl!("terminal-orphans-title"),
+                fl!("terminal-orphans-message", count = names.len(), names = names.join(", ")),
+            )
+            .button(fl!("terminal-orphans-attach"), tea_core::ButtonKind::Primary, Message::OrphansAttach(ids.clone()))
+            .button(fl!("terminal-orphans-kill"), tea_core::ButtonKind::Danger, Message::OrphansKill(ids))
+            .cancel(fl!("terminal-orphans-leave")),
+        );
+    }
+
+    /// Religa os órfãos, cada um numa aba (como shell: fechar a aba o encerra).
+    fn attach_orphans(&mut self, ids: &[u64], ctx: &mut Context) -> Task<Message> {
+        let mut shown = None;
+        for &id in ids {
+            let (title, hook) =
+                self.orphans.iter().find(|(o, ..)| *o == id).map(|(_, t, h)| (t.clone(), h.clone())).unwrap_or_default();
+            let Some(term) = self.reattached(id, &self.root.clone()) else { continue };
+            if !title.is_empty() {
+                self.names.insert(term.id, title);
+            }
+            // Os hooks do programa continuam gravando com o valor que ele recebeu.
+            if tab_hooks::owner_and_id(&hook).is_some() {
+                self.hooks.insert(term.id, hook);
+            }
+            if self.shells.is_empty() {
+                self.next_number = 0;
+            }
+            self.next_number += 1;
+            self.shells.push(Shell { term, number: self.next_number, host: Some(id) });
+            shown = Some(Shown::Shell(self.shells.len() - 1));
+        }
+        self.orphans.retain(|(o, ..)| !ids.contains(o));
+        let Some(shown) = shown else { return Task::none() };
+        self.shown = shown;
+        ctx.show_panel(PANEL);
+        self.focus_current()
     }
 
     fn ask_resume(&self, ctx: &mut Context) {
@@ -1726,6 +2017,7 @@ impl TerminalExtension {
         if let CoreEvent::Closing = event {
             self.save_tabs();
             self.save_texts();
+            self.forget_finished();
         }
         if let CoreEvent::Appearance { theme, font_size, code_font } = event {
             self.theme = theme.clone();
@@ -1764,6 +2056,15 @@ impl TerminalExtension {
                     ctx.notify(fl!("terminal-resume-nothing"));
                 } else {
                     self.pick_resume(ctx);
+                }
+                Task::none()
+            }
+            "terminal.orphans" => {
+                self.find_orphans();
+                if self.orphans.is_empty() {
+                    ctx.notify(fl!("terminal-orphans-nothing"));
+                } else {
+                    self.ask_orphans(ctx);
                 }
                 Task::none()
             }
@@ -1820,7 +2121,7 @@ impl TerminalExtension {
             }
             Message::CloseTask => {
                 // Soltar o terminal encerra a tarefa, se ainda rodava.
-                self.task = None;
+                forget_host(self.task.take().and_then(|t| t.host));
                 return self.after_removal(ctx);
             }
             Message::CloseCurrent => return self.close_asking(ctx),
@@ -1829,15 +2130,28 @@ impl TerminalExtension {
             Message::ResumeAll => {
                 let tabs = std::mem::take(&mut self.to_resume);
                 let tasks: Vec<_> = tabs.into_iter().map(|t| self.resume(t, ctx)).collect();
+                // Depois da retomada, os órfãos (um diálogo por vez).
+                self.ask_orphans(ctx);
                 return Task::batch(tasks);
             }
-            Message::ResumeNone => self.to_resume.clear(),
+            Message::ResumeNone => {
+                self.to_resume.clear();
+                self.ask_orphans(ctx);
+            }
             Message::ResumePick => self.pick_resume(ctx),
             Message::ResumeOne(i) => {
                 if i < self.to_resume.len() {
                     let tab = self.to_resume.remove(i);
+                    self.ask_orphans(ctx);
                     return self.resume(tab, ctx);
                 }
+            }
+            Message::OrphansAttach(ids) => return self.attach_orphans(&ids, ctx),
+            Message::OrphansKill(ids) => {
+                for id in &ids {
+                    forget_host(Some(*id));
+                }
+                self.orphans.retain(|(o, ..)| !ids.contains(o));
             }
             Message::FindText(text) => {
                 // Do começo de novo: tira a seleção da busca anterior e acha a ocorrência mais nova.
@@ -1896,7 +2210,16 @@ impl TerminalExtension {
             Message::ActivityTick => self.ticking = false,
             Message::ExitPoll => return self.poll_exits(ctx),
             Message::Signals(signals) => {
-                for (id, signal) in signals {
+                let ours = std::process::id();
+                for (owner, id, signal) in signals {
+                    // Um terminal religado do host: os hooks dele falam com o valor da IDE que o abriu.
+                    let id = if owner == ours {
+                        id
+                    } else {
+                        let value = tab_hooks::env_value(owner, id);
+                        let Some((&here, _)) = self.hooks.iter().find(|(_, v)| **v == value) else { continue };
+                        here
+                    };
                     // Só abas que existem: um sinal atrasado de uma aba fechada não cria estado.
                     if !self.all_terms().any(|t| t.id == id) {
                         continue;
@@ -1948,7 +2271,7 @@ impl TerminalExtension {
                     // A tarefa terminou e o Enter fechou: volta para um shell.
                     let action = task.term.handle(iced_term::Command::ProxyToBackend(cmd));
                     if action == Action::Shutdown {
-                        self.task = None;
+                        forget_host(self.task.take().and_then(|t| t.host));
                         return self.after_removal(ctx);
                     }
                     self.follow_link(action, ctx);
@@ -1962,6 +2285,7 @@ impl TerminalExtension {
                     let action = self.agents[i].term.handle(iced_term::Command::ProxyToBackend(cmd));
                     if action == Action::Shutdown {
                         let agent = self.agents.remove(i);
+                        forget_host(agent.host);
                         self.drop_worktree(&agent, ctx);
                         if let Shown::Agent(s) = self.shown
                             && s > i
@@ -2009,6 +2333,7 @@ impl Extension for TerminalExtension {
         self.keep_scrollback = config.keep_scrollback;
         self.persist = config.persist;
         self.saved_path = saved_path(&self.root);
+        let mut restored = Task::none();
         if let Some(path) = self.saved_path.clone() {
             let saved = saved::Saved::load(&path, &self.root);
             // Os textos só valem uma vez (e somem mesmo com `keep_scrollback` desligado depois de gravar).
@@ -2023,8 +2348,12 @@ impl Extension for TerminalExtension {
                         tab.text = text;
                     }
                 }
-                self.restore(saved, ctx);
+                restored = self.restore(saved, ctx);
             }
+        }
+        if self.last_saved.is_none() {
+            self.find_orphans();
+            self.ask_orphans(ctx);
         }
         ctx.register_panel_hidden(PANEL, "Terminal", Slot::Bottom);
         ctx.panel_icon(PANEL, Icon::Terminal);
@@ -2040,7 +2369,8 @@ impl Extension for TerminalExtension {
         ctx.register_command("terminal.find", fl!("cmd-terminal-find"));
         ctx.register_command("terminal.split", fl!("cmd-terminal-split"));
         ctx.register_command("terminal.resume", fl!("cmd-terminal-resume"));
-        Task::none()
+        ctx.register_command("terminal.orphans", fl!("cmd-terminal-orphans"));
+        restored
     }
 
     fn on_event(&mut self, event: &CoreEvent, ctx: &mut Context) -> Task<Message> {
@@ -2721,7 +3051,7 @@ mod tests {
                 shell(Some(root.join("sumiu")), false, Some(true)),
             ],
         };
-        ext.restore(saved, &mut Context::new(&root, None));
+        let _ = ext.restore(saved, &mut Context::new(&root, None));
         assert_eq!(ext.shown, Shown::Shell(1), "a aba que estava na tela");
         assert_eq!(ext.split, Some(Split { other: ext.shells[2].term.id, right: true }));
         let pid = |i: usize| ext.shells[i].term.shell_pid().unwrap();

@@ -127,9 +127,11 @@ The full list, for the technical reader. For the short version, see the [README]
 - `[terminal] keep_scrollback = true` keeps the last lines of each tab when the IDE closes and shows them above
   the new prompt, once. Off by default: a terminal holds passwords and tokens. The text stays outside the project,
   readable only by you.
-- Experimental: `[terminal] persist = true` runs the shells in a separate process (`idetea pty-host`), so they keep
-  running when the IDE closes. When you reopen the project, each tab reconnects to the same shell and shows its
-  screen. Closing a tab ends its shell. Linux and macOS only; off by default.
+- Experimental: `[terminal] persist = true` runs the terminals (shells, agents, the task and agent requests) in a
+  separate process (`idetea pty-host`), so they keep running when the IDE closes. When you reopen the project, each
+  tab reconnects to the same program and shows its screen, without asking. Terminals that no tab claims (after a
+  crash) are listed on opening, to reconnect or end. Closing a tab ends its program. Linux and macOS only; off by
+  default.
 
 ## Git
 

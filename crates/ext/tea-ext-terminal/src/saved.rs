@@ -2,7 +2,8 @@
 //!
 //! Fica em `$XDG_STATE_HOME/idetea/terminals/<pasta>-<hash da raiz>.toml`, fora do projeto. Guarda os shells (com o
 //! nome que o usuário deu) e os agentes abertos pelo lançador (o comando, a worktree e o id da conversa, quando a IDE
-//! sabe). A tarefa e os terminais pedidos por agentes não voltam: o pedido já virou `lost`.
+//! sabe). A tarefa e os terminais pedidos por agentes só voltam com `[terminal] persist` (RFC 0024, M3), quando
+//! ainda rodam no `idetea pty-host`; sem ele, o pedido vira `lost`.
 
 use std::path::{Path, PathBuf};
 
@@ -14,6 +15,10 @@ pub enum Kind {
     #[default]
     Shell,
     Agent,
+    /// A tarefa (só com `host`).
+    Task,
+    /// Um terminal pedido por um agente em `.idetea/agents/` (só com `host`).
+    Request,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,8 +41,15 @@ pub struct Tab {
     pub active: bool,
     /// Estava do outro lado do painel dividido: à direita (`true`) ou à esquerda.
     pub beside: Option<bool>,
-    /// Shell com `[terminal] persist`: o id do terminal no `idetea pty-host`, para religar a ele (RFC 0024, M3).
+    /// Com `[terminal] persist`: o id do terminal no `idetea pty-host`, para religar a ele (RFC 0024, M3).
     pub host: Option<u64>,
+    /// Com `host`: o `IDETEA_TERMINAL` que o programa recebeu (`<pid>-<id>` da IDE que o abriu). Os hooks dele
+    /// continuam gravando com esse valor, e a aba religada os recebe.
+    pub hook: Option<String>,
+    /// Tarefa ou agente do lançador com `host`: onde o script grava o código de saída.
+    pub status: Option<PathBuf>,
+    /// Pedido de um agente: o nome dele em `.idetea/agents/`.
+    pub request: Option<String>,
     /// O texto da aba na sessão anterior (`keep_scrollback`), já pronto para mostrar. Fica em arquivo à parte.
     #[serde(skip)]
     pub text: Option<Vec<u8>>,
@@ -170,8 +182,13 @@ mod tests {
                     session: Some("6f1c".into()),
                     active: true,
                     beside: Some(false),
+                    host: Some(3),
+                    hook: Some("4242-7".into()),
+                    status: Some("/tmp/idetea-agent-4242-7.json".into()),
                     ..Tab::default()
                 },
+                Tab { kind: Kind::Task, title: "build".into(), host: Some(4), ..Tab::default() },
+                Tab { kind: Kind::Request, request: Some("revisor".into()), host: Some(5), ..Tab::default() },
             ],
         };
         saved.save(&path);
