@@ -267,18 +267,19 @@ mod tests {
         while Client::connect(&path).is_err() && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(20));
         }
-        let spawn = |program: &str, project: &str, title: &str| {
+        let spawn = |args: &[&str], project: &str, title: &str| {
             let mut c = Client::connect(&path).unwrap();
             let env = json!({"IDETEA_TERMINAL": format!("42-{title}")});
-            let a = c.request(&json!({"op": "spawn", "program": program, "project": project, "title": title, "env": env})).unwrap();
-            a["id"].as_u64().unwrap()
+            let request = json!({"op": "spawn", "program": "/bin/sh", "args": args, "project": project, "title": title, "env": env});
+            let a = c.request(&request).unwrap();
+            a["id"].as_u64().unwrap_or_else(|| panic!("{a}"))
         };
-        let build = spawn("/bin/sh", "/x/app", "build");
-        let shell = spawn("/bin/sh", "/x/app", "");
-        let attached = spawn("/bin/sh", "/x/app", "ligado");
-        let known = spawn("/bin/sh", "/x/app", "religado");
-        let _other = spawn("/bin/sh", "/y/outro", "outro");
-        let ended = spawn("/bin/true", "/x/app", "terminou");
+        let build = spawn(&[], "/x/app", "build");
+        let shell = spawn(&[], "/x/app", "");
+        let attached = spawn(&[], "/x/app", "ligado");
+        let known = spawn(&[], "/x/app", "religado");
+        let _other = spawn(&[], "/y/outro", "outro");
+        let ended = spawn(&["-c", "exit 0"], "/x/app", "terminou");
         let _link = Client::attach(&path, attached, false).unwrap();
         let end = Instant::now() + Duration::from_secs(5);
         let mut c = Client::connect(&path).unwrap();
