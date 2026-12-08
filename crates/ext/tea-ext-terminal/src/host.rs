@@ -1,5 +1,5 @@
-//! Shells no `idetea pty-host` (RFC 0024, M3, `[terminal] persist`): abrir, religar e encerrar. A conexão vira um
-//! [`iced_term::remote::Remote`], e o `iced_term` a lê como leria um PTY.
+//! Terminais no `idetea pty-host` (RFC 0024, M3, `[terminal] persist`): abrir, religar, encerrar e achar os que
+//! nenhuma aba reclamou. A conexão vira um [`iced_term::remote::Remote`], e o `iced_term` a lê como leria um PTY.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -24,15 +24,22 @@ fn endpoint() -> Result<(PathBuf, PathBuf), String> {
 }
 
 /// Abre `program` no host (subindo o host se preciso), na pasta `cwd`, e liga a ele. O programa recebe o ambiente
-/// desta IDE, não o de quem subiu o host, mais `env`.
-pub fn spawn(program: &str, args: &[String], cwd: &Path, env: &HashMap<String, String>, project: &Path) -> Result<Opened, String> {
+/// desta IDE, não o de quem subiu o host, mais `env`. `title` é o nome com que ele aparece na lista dos órfãos.
+pub fn spawn(
+    program: &str,
+    args: &[String],
+    cwd: &Path,
+    env: &HashMap<String, String>,
+    project: &Path,
+    title: &str,
+) -> Result<Opened, String> {
     let (path, exe) = endpoint()?;
     let mut client = tea_pty_host::ensure(&path, &exe)?;
     let mut all: HashMap<String, String> = std::env::vars().collect();
     all.extend(env.iter().map(|(k, v)| (k.clone(), v.clone())));
     let answer = client
         .request(&json!({"op": "spawn", "program": program, "args": args, "cwd": cwd, "env": all,
-                         "cols": 80, "rows": 24, "project": project}))
+                         "cols": 80, "rows": 24, "project": project, "title": title}))
         .map_err(|e| e.to_string())?;
     let Some(id) = answer["id"].as_u64() else {
         return Err(answer["error"].as_str().unwrap_or("spawn").to_string());
@@ -76,6 +83,40 @@ pub fn kill(id: u64) {
     if let Ok(mut c) = Client::connect(&path) {
         let _ = c.request(&json!({"op": "kill", "id": id}));
     }
+}
+
+/// Um terminal do host que nenhuma aba reclamou.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Orphan {
+    pub id: u64,
+    /// O nome que a aba tinha (vazio num shell).
+    pub title: String,
+    /// O `IDETEA_TERMINAL` que ele recebeu (vazio se não recebeu).
+    pub hook: String,
+}
+
+/// Os terminais do projeto que ainda rodam no host sem nenhuma aba ligada e que não estão em `known` (os que esta
+/// IDE já religou). Sem host rodando, nenhum: não sobe um só para olhar.
+pub fn orphans(project: &Path, known: &[u64]) -> Vec<Orphan> {
+    match tea_pty_host::socket_path() {
+        Ok(path) => orphans_at(&path, project, known),
+        Err(_) => Vec::new(),
+    }
+}
+
+fn orphans_at(path: &Path, project: &Path, known: &[u64]) -> Vec<Orphan> {
+    let Ok(mut client) = Client::connect(path) else { return Vec::new() };
+    let Ok(list) = client.request(&json!({"op": "list", "project": project})) else { return Vec::new() };
+    let terms = list["terminals"].as_array().cloned().unwrap_or_default();
+    terms
+        .iter()
+        .filter(|t| t["running"] == true && t["attached"] == false)
+        .filter_map(|t| {
+            let text = |k: &str| t[k].as_str().unwrap_or_default().to_string();
+            Some(Orphan { id: t["id"].as_u64()?, title: text("title"), hook: text("hook") })
+        })
+        .filter(|o| !known.contains(&o.id))
+        .collect()
 }
 
 /// O lado de controle de uma aba: o tamanho da janela e, no fim, o código de saída.
@@ -208,6 +249,59 @@ mod tests {
         assert_eq!(code, Some(4));
         c.request(&json!({"op": "kill", "id": id})).unwrap();
         drop((c, term));
+        assert_eq!(server.join().unwrap(), Ok(()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Órfãos: os terminais do projeto que rodam sem aba e que esta IDE não religou, com o nome que a aba tinha. Um
+    /// ligado, um de outro projeto, um que terminou e um já conhecido ficam de fora.
+    #[test]
+    fn orphans_are_the_unclaimed_terminals_of_the_project() {
+        let dir = std::env::temp_dir().join(format!("idetea-host-orphans-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pty-host.sock");
+        let p = path.clone();
+        let server = std::thread::spawn(move || tea_pty_host::serve(&p, Duration::from_millis(300)));
+        let end = Instant::now() + Duration::from_secs(5);
+        while Client::connect(&path).is_err() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let spawn = |program: &str, project: &str, title: &str| {
+            let mut c = Client::connect(&path).unwrap();
+            let env = json!({"IDETEA_TERMINAL": format!("42-{title}")});
+            let a = c.request(&json!({"op": "spawn", "program": program, "project": project, "title": title, "env": env})).unwrap();
+            a["id"].as_u64().unwrap()
+        };
+        let build = spawn("/bin/sh", "/x/app", "build");
+        let shell = spawn("/bin/sh", "/x/app", "");
+        let attached = spawn("/bin/sh", "/x/app", "ligado");
+        let known = spawn("/bin/sh", "/x/app", "religado");
+        let _other = spawn("/bin/sh", "/y/outro", "outro");
+        let ended = spawn("/bin/true", "/x/app", "terminou");
+        let _link = Client::attach(&path, attached, false).unwrap();
+        let end = Instant::now() + Duration::from_secs(5);
+        let mut c = Client::connect(&path).unwrap();
+        while Instant::now() < end {
+            let list = c.request(&json!({"op": "list"})).unwrap();
+            if list["terminals"].as_array().unwrap().iter().any(|t| t["id"] == ended && t["running"] == false) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let found = orphans_at(&path, Path::new("/x/app"), &[known]);
+        assert_eq!(
+            found,
+            vec![
+                Orphan { id: build, title: "build".into(), hook: "42-build".into() },
+                Orphan { id: shell, title: String::new(), hook: "42-".into() }
+            ]
+        );
+        assert!(orphans_at(&dir.join("nenhum.sock"), Path::new("/x/app"), &[]).is_empty(), "sem host, nenhum");
+        for t in c.request(&json!({"op": "list"})).unwrap()["terminals"].as_array().unwrap().clone() {
+            c.request(&json!({"op": "kill", "id": t["id"]})).unwrap();
+        }
+        drop((c, _link));
         assert_eq!(server.join().unwrap(), Ok(()));
         let _ = std::fs::remove_dir_all(&dir);
     }

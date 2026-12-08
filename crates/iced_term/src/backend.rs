@@ -20,6 +20,7 @@ use std::borrow::Cow;
 use std::cmp::min;
 use std::io::Result;
 use std::ops::RangeInclusive;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -163,7 +164,7 @@ pub struct Backend {
 impl Backend {
     pub fn new(
         id: u64,
-        pty_event_proxy_sender: mpsc::Sender<Event>,
+        pty_event_proxy_sender: mpsc::UnboundedSender<Event>,
         settings: BackendSettings,
     ) -> Result<Self> {
         let scrolling_history = settings.scrollback;
@@ -190,13 +191,16 @@ impl Backend {
         #[cfg(not(unix))]
         let remote: Option<std::convert::Infallible> = None;
 
-        let event_proxy = EventProxy(pty_event_proxy_sender);
+        let event_proxy = EventProxy { tx: pty_event_proxy_sender, replaying: Arc::new(AtomicBool::new(false)) };
 
         let mut term = Term::new(config, &terminal_size, event_proxy.clone());
         if !settings.preamble.is_empty() {
-            // Before the event loop starts: the program's first output always comes after it.
+            // Before the event loop starts: the program's first output always comes after it. See
+            // `EventProxy::replaying`.
+            event_proxy.replaying.store(true, Ordering::Relaxed);
             let mut processor: alacritty_terminal::vte::ansi::Processor = alacritty_terminal::vte::ansi::Processor::new();
             processor.advance(&mut term, &settings.preamble);
+            event_proxy.replaying.store(false, Ordering::Relaxed);
         }
 
         let cursor = term.grid_mut().cursor_cell().clone();
@@ -740,11 +744,19 @@ impl Drop for Backend {
 }
 
 #[derive(Clone)]
-pub struct EventProxy(mpsc::Sender<Event>);
+pub struct EventProxy {
+    tx: mpsc::UnboundedSender<Event>,
+    /// The preamble is being parsed: the answers to the queries in it (`PtyWrite`) are dropped, because the program
+    /// asked them long ago and would read them as typed input.
+    replaying: Arc<AtomicBool>,
+}
 
 impl EventListener for EventProxy {
     fn send_event(&self, event: Event) {
-        let _ = self.0.blocking_send(event);
+        if self.replaying.load(Ordering::Relaxed) && matches!(event, Event::PtyWrite(_)) {
+            return;
+        }
+        let _ = self.tx.send(event);
     }
 }
 

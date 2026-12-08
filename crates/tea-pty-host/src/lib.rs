@@ -11,8 +11,8 @@
 //! | `op` | campos | resposta |
 //! | --- | --- | --- |
 //! | `hello` | | `version`, `pid`, `ide` |
-//! | `spawn` | `program`, `args`, `cwd`, `env`, `cols`, `rows`, `project` | `id`, `pid` |
-//! | `list` | `project` (opcional) | `terminals`: `id`, `project`, `program`, `args`, `pid`, `running`, `code`, `attached`, `cols`, `rows` |
+//! | `spawn` | `program`, `args`, `cwd`, `env`, `cols`, `rows`, `project`, `title` | `id`, `pid` |
+//! | `list` | `project` (opcional) | `terminals`: `id`, `project`, `title`, `hook` (o `IDETEA_TERMINAL` do `env`), `program`, `args`, `pid`, `running`, `code`, `attached`, `cols`, `rows` |
 //! | `resize` | `id`, `cols`, `rows` | |
 //! | `kill` | `id` | encerra (SIGHUP) e esquece o terminal |
 //! | `attach` | `id`, `steal` | `buffered`, `cols`, `rows` (o tamanho em que o guardado foi desenhado) |

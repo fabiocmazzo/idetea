@@ -44,3 +44,11 @@ aqui, com o motivo, para dar para comparar com o upstream ou mandar a ele quando
   alacritty): o fim da conexão vira o "child event" que faz o laço parar e mandar `Exit`, e `on_resize` e o código
   de saída vão para o `RemoteControl` de quem embute. Usa as chaves `0` e `1` do `Poller`, as mesmas do alacritty
   0.25.1. Dependência nova: `polling` (a mesma do alacritty).
+- **O canal de eventos não tem limite, e o `preamble` não é respondido** (RFC 0024, M3, 2026-12-08): o upstream
+  usa um canal de 100 com `blocking_send`. O laço do alacritty manda os eventos segurando o terminal, e quem embute
+  pode travar o terminal antes de começar a ler os eventos (uma aba nova, um resize, outra aba que abre). Com mais de
+  100 eventos nesse meio-tempo (um programa de tela cheia que se redesenha ao religar ao `idetea pty-host`, ou a
+  tela guardada dele no `preamble`, lido no `Backend::new`), os dois esperavam um pelo outro, e a IDE travava ao
+  abrir. Agora o canal é `unbounded_channel`, e o `send` nunca espera. Durante o `preamble`, o `EventProxy` descarta
+  os `PtyWrite`: as perguntas que estão nele (DA, posição do cursor) foram feitas há muito tempo, e a resposta
+  chegaria ao programa como se fosse digitada.

@@ -66,6 +66,10 @@ fn peer_uid(stream: &UnixStream) -> Option<u32> {
 /// Um terminal do host.
 struct Term {
     project: String,
+    /// O nome que a IDE deu (o da aba), para listar sem mostrar o comando cru.
+    title: String,
+    /// O `IDETEA_TERMINAL` que o programa recebeu: quem religar um órfão sabe com que valor os hooks dele gravam.
+    hook: String,
     program: String,
     args: Vec<String>,
     pid: u32,
@@ -93,7 +97,7 @@ impl Term {
     }
 
     fn info(&self, id: u64) -> Value {
-        json!({"id": id, "project": self.project, "program": self.program, "args": self.args, "pid": self.pid,
+        json!({"id": id, "project": self.project, "title": self.title, "hook": self.hook, "program": self.program, "args": self.args, "pid": self.pid,
                "running": self.exited.is_none(), "code": self.exited.flatten(), "attached": self.client.is_some(),
                "cols": self.size.0, "rows": self.size.1})
     }
@@ -288,6 +292,8 @@ fn spawn(request: &Value, state: &Shared) -> Value {
     }
     let term = Arc::new(Mutex::new(Term {
         project: request["project"].as_str().unwrap_or_default().to_string(),
+        title: request["title"].as_str().unwrap_or_default().to_string(),
+        hook: request["env"]["IDETEA_TERMINAL"].as_str().unwrap_or_default().to_string(),
         program: program.to_string(),
         args,
         pid,

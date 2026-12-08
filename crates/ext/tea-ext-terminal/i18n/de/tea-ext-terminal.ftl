@@ -79,6 +79,7 @@ terminal-find-none = Keine Treffer
 terminal-find-close = Suche schließen
 cmd-terminal-split = Terminal: teilen (oder zusammenführen)
 cmd-terminal-resume = Terminal: Agenten der letzten Sitzung fortsetzen
+cmd-terminal-orphans = Terminal: Terminals der letzten Sitzung, die noch laufen
 terminal-resume-nothing = Keine Agenten der letzten Sitzung warten.
 terminal-resume-title = Agenten fortsetzen?
 terminal-resume-message = { $count ->
@@ -92,6 +93,16 @@ terminal-resume-pick-placeholder = Agent zum Fortsetzen…
 terminal-resume-same = dasselbe Gespräch
 terminal-resume-new = neues Gespräch
 terminal-resume-failed = Das Gespräch von { $title } ließ sich nicht fortsetzen (Code { $code }). Starte ein neues mit „Agenten: starten…“ (Ctrl+Shift+A).
+terminal-orphans-title = Terminals der letzten Sitzung
+terminal-orphans-message = { $count ->
+    [one] 1 Terminal aus einer früheren Sitzung läuft noch: { $names }.
+   *[other] { $count } Terminals aus einer früheren Sitzung laufen noch: { $names }.
+}
+terminal-orphans-attach = Wieder verbinden
+terminal-orphans-kill = Beenden
+terminal-orphans-leave = Weiterlaufen lassen
+terminal-orphans-unnamed = Terminal { $id }
+terminal-orphans-nothing = Kein Terminal der letzten Sitzung läuft ohne Tab.
 terminal-previous-session = — vorherige Sitzung, { $when } —
 agent-request-ignored = Felder, die diese Version nicht kennt (ignoriert): { $fields }
 agent-intro-sent = Erste Nachricht an den Agenten gesendet (sein erstes Mal in diesem Projekt). Den Text ändern Sie in [agents] first_message.
