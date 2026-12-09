@@ -555,6 +555,7 @@ status-terminal-running = attivo
 status-terminal-exited = terminato con codice { $code }
 status-terminal-attached = con scheda
 status-terminal-alone = senza scheda
+status-other-host = Terminali in un host di un'altra versione dell'IDE (pid { $pid }, idetea { $ide }; questa non li ricollega, terminano da soli):
 open-usage =
     Uso: idetea open <file[:line[:column]]>
     

@@ -96,6 +96,7 @@ terminal-orphans-kill = 終了
 terminal-orphans-leave = そのままにする
 terminal-orphans-unnamed = ターミナル { $id }
 terminal-orphans-nothing = タブのない前回のセッションのターミナルはありません。
+terminal-other-host = このプロジェクトのターミナル { $count } 個が、別のバージョンの IDE のホストで動いています (idetea { $ide }、pid { $pid })。このバージョンは再接続しません。終わるまで動き続けます。`idetea status` で一覧できます。
 terminal-previous-session = — 前回のセッション、{ $when } —
 agent-request-ignored = このバージョンが知らないフィールド (無視): { $fields }
 agent-intro-sent = 最初のメッセージをエージェントに送りました (このプロジェクトで初めて)。文面は [agents] first_message で変えられます。
