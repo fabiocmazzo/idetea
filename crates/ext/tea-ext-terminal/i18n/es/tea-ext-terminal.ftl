@@ -103,6 +103,10 @@ terminal-orphans-kill = Terminar
 terminal-orphans-leave = Dejar corriendo
 terminal-orphans-unnamed = terminal { $id }
 terminal-orphans-nothing = Ningún terminal de la sesión anterior sigue corriendo sin pestaña.
+terminal-other-host = { $count ->
+    [one] 1 terminal de este proyecto corre en un host de otra versión del IDE (idetea { $ide }, pid { $pid }).
+   *[other] { $count } terminales de este proyecto corren en un host de otra versión del IDE (idetea { $ide }, pid { $pid }).
+} Esta versión no los reconecta; siguen hasta terminar. `idetea status` los lista.
 terminal-previous-session = — sesión anterior, { $when } —
 agent-request-ignored = Campos que esta versión no conoce (ignorados): { $fields }
 agent-intro-sent = Mensaje inicial enviado al agente (su primera vez en este proyecto). Cambie el texto en [agents] first_message.

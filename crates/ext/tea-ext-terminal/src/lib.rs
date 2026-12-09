@@ -1648,6 +1648,7 @@ impl TerminalExtension {
         }
         self.split = beside.filter(|s| self.current().is_some_and(|t| t.id != s.other));
         self.find_orphans();
+        self.warn_other_hosts(ctx);
         if self.to_resume.is_empty() {
             self.ask_orphans(ctx);
         } else {
@@ -1711,6 +1712,21 @@ impl TerminalExtension {
             let known: Vec<u64> = self.shells.iter().map(|s| s.host).chain(self.agents.iter().map(|a| a.host)).chain(self.task.iter().map(|t| t.host)).flatten().collect();
             self.orphans = host::orphans(&self.root, &known).into_iter().map(|o| (o.id, o.title, o.hook)).collect();
         }
+    }
+
+    /// Avisa dos terminais do projeto que rodam num host de outra versão do protocolo (a IDE foi atualizada com eles
+    /// vivos): esta IDE não os religa, e eles seguem até terminar. O `idetea status` os lista, com o pid do host.
+    fn warn_other_hosts(&self, ctx: &mut Context) {
+        #[cfg(unix)]
+        for h in tea_pty_host::other_hosts(&self.root) {
+            let running = h.terminals.iter().filter(|t| t["running"] == true).count();
+            if running > 0 {
+                let pid = h.pid.map_or_else(|| "?".to_string(), |p| p.to_string());
+                ctx.notify(fl!("terminal-other-host", count = running, pid = pid, ide = h.ide));
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = ctx;
     }
 
     /// Pergunta o que fazer com os órfãos, se houver.
@@ -2074,6 +2090,7 @@ impl TerminalExtension {
             }
             "terminal.orphans" => {
                 self.find_orphans();
+                self.warn_other_hosts(ctx);
                 if self.orphans.is_empty() {
                     ctx.notify(fl!("terminal-orphans-nothing"));
                 } else {
@@ -2367,6 +2384,7 @@ impl Extension for TerminalExtension {
         }
         if self.last_saved.is_none() {
             self.find_orphans();
+            self.warn_other_hosts(ctx);
             self.ask_orphans(ctx);
         }
         ctx.register_panel_hidden(PANEL, "Terminal", Slot::Bottom);

@@ -22,25 +22,84 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 /// De quanto em quanto tempo ver quem passou do `expire`.
 const SWEEP: Duration = Duration::from_secs(1);
 
-/// Os terminais de `project` no host deste usuário (como o `list` os descreve), sem subir um host para olhar.
-/// `None`: nenhum host rodando.
-pub fn terminals(project: &Path) -> Option<Vec<Value>> {
-    let path = socket_path().ok()?;
-    let mut client = Client::connect(&path).ok()?;
-    let list = client.request(&json!({"op": "list", "project": project})).ok()?;
-    list["terminals"].as_array().cloned()
+/// Um host deste usuário, visto de fora: o que o `hello` dele diz e os terminais de um projeto.
+#[derive(Debug, Clone)]
+pub struct HostView {
+    pub path: PathBuf,
+    /// A versão do protocolo que ele fala (`None`: não respondeu ao `hello`).
+    pub protocol: Option<u64>,
+    pub pid: Option<u64>,
+    /// A versão da IDE de que ele veio.
+    pub ide: String,
+    /// Os terminais do projeto, como o `list` os descreve (vazio se ele não entendeu o pedido).
+    pub terminals: Vec<Value>,
 }
 
-/// O socket do host: `$XDG_RUNTIME_DIR/idetea/pty-host.sock`, senão `/tmp/idetea-<uid>/pty-host.sock`. A pasta é
-/// criada com 0700; uma que já existe precisa ser do usuário e não aberta para mais ninguém.
+/// Olha o host em `path` sem subir um: `None` se ninguém atende.
+fn view(path: &Path, project: &Path) -> Option<HostView> {
+    let mut client = Client::connect(path).ok()?;
+    let hello = client.request(&json!({"op": "hello"})).unwrap_or_default();
+    let list = client.request(&json!({"op": "list", "project": project})).unwrap_or_default();
+    Some(HostView {
+        path: path.to_path_buf(),
+        protocol: hello["version"].as_u64(),
+        pid: hello["pid"].as_u64(),
+        ide: hello["ide"].as_str().unwrap_or_default().to_string(),
+        terminals: list["terminals"].as_array().cloned().unwrap_or_default(),
+    })
+}
+
+/// O host desta versão do protocolo, com os terminais de `project`, sem subir um para olhar. `None`: nenhum rodando.
+pub fn current(project: &Path) -> Option<HostView> {
+    view(&socket_path().ok()?, project)
+}
+
+/// Os terminais de `project` no host desta versão (como o `list` os descreve). `None`: nenhum host rodando.
+pub fn terminals(project: &Path) -> Option<Vec<Value>> {
+    current(project).map(|h| h.terminals)
+}
+
+/// Os hosts de outras versões do protocolo que ainda rodam (uma IDE atualizada com terminais vivos no host de antes),
+/// com os terminais de `project`. Esta IDE não os religa; eles terminam sozinhos.
+pub fn other_hosts(project: &Path) -> Vec<HostView> {
+    match socket_dir() {
+        Ok(dir) => others_in(&dir, &socket_name(VERSION), project),
+        Err(_) => Vec::new(),
+    }
+}
+
+fn others_in(dir: &Path, ours: &str, project: &Path) -> Vec<HostView> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.starts_with("pty-host") && n.ends_with(".sock") && n != ours)
+        .collect();
+    names.sort();
+    names.iter().filter_map(|n| view(&dir.join(n), project)).collect()
+}
+
+/// O nome do socket do host que fala a versão `version` do protocolo. A 1 fica em `pty-host.sock` (o nome de
+/// antes de haver outra); as seguintes, em `pty-host-v<N>.sock`, ao lado: um host novo não briga com o antigo.
+pub fn socket_name(version: u64) -> String {
+    if version <= 1 { "pty-host.sock".to_string() } else { format!("pty-host-v{version}.sock") }
+}
+
+/// O socket do host: `$XDG_RUNTIME_DIR/idetea/pty-host.sock`, senão `/tmp/idetea-<uid>/pty-host.sock` (com outra
+/// versão do protocolo, outro nome: [`socket_name`]). A pasta é criada com 0700; uma que já existe precisa ser do
+/// usuário e não aberta para mais ninguém.
 pub fn socket_path() -> Result<PathBuf, String> {
+    Ok(socket_dir()?.join(socket_name(VERSION)))
+}
+
+fn socket_dir() -> Result<PathBuf, String> {
     let uid = unsafe { libc::getuid() };
     let dir = match std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_absolute()) {
         Some(run) => run.join("idetea"),
         None => std::env::temp_dir().join(format!("idetea-{uid}")),
     };
     private_dir(&dir)?;
-    Ok(dir.join("pty-host.sock"))
+    Ok(dir)
 }
 
 fn private_dir(dir: &Path) -> Result<(), String> {
@@ -717,6 +776,32 @@ mod tests {
         for id in ids() {
             forget(&state, id);
         }
+    }
+
+    /// Outra versão do protocolo usa outro socket, ao lado; a IDE acha os hosts dessas outras versões e os terminais
+    /// do projeto neles, sem confundi-los com o dela.
+    #[test]
+    fn hosts_of_other_versions_are_found_beside_ours() {
+        assert_eq!((socket_name(1), socket_name(2)), ("pty-host.sock".to_string(), "pty-host-v2.sock".to_string()));
+        let (path, host) = start("outros");
+        let dir = path.parent().unwrap().to_path_buf();
+        let ours = socket_name(VERSION + 1);
+        assert_ne!(path.file_name().unwrap().to_str().unwrap(), ours);
+        let mut c = Client::connect(&path).unwrap();
+        let a = c.request(&json!({"op": "spawn", "program": "/bin/sh", "project": "/p"})).unwrap()["id"].as_u64().unwrap();
+        let b = c.request(&json!({"op": "spawn", "program": "/bin/sh", "project": "/q"})).unwrap()["id"].as_u64().unwrap();
+        let others = others_in(&dir, &ours, Path::new("/p"));
+        assert_eq!(others.len(), 1);
+        let other = &others[0];
+        assert_eq!((other.protocol, other.pid, other.ide.as_str()), (Some(VERSION), Some(u64::from(std::process::id())), env!("CARGO_PKG_VERSION")));
+        let ids: Vec<u64> = other.terminals.iter().filter_map(|t| t["id"].as_u64()).collect();
+        assert_eq!(ids, vec![a], "só os do projeto");
+        assert!(others_in(&dir, path.file_name().unwrap().to_str().unwrap(), Path::new("/p")).is_empty(), "o nosso não conta");
+        for id in [a, b] {
+            c.request(&json!({"op": "kill", "id": id})).unwrap();
+        }
+        drop(c);
+        assert_eq!(host.join().unwrap(), Ok(()));
     }
 
     #[test]

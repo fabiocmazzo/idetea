@@ -537,6 +537,7 @@ status-terminal-running = 実行中
 status-terminal-exited = コード { $code } で終了
 status-terminal-attached = タブあり
 status-terminal-alone = タブなし
+status-other-host = 別のバージョンの IDE のホストにあるターミナル (pid { $pid }、idetea { $ide }。この IDE は再接続しません。自然に終わるまで動きます):
 open-usage =
     使い方: idetea open <file[:line[:column]]>
     

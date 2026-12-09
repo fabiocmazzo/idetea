@@ -98,6 +98,7 @@ terminal-orphans-kill = 结束
 terminal-orphans-leave = 保持运行
 terminal-orphans-unnamed = 终端 { $id }
 terminal-orphans-nothing = 上次会话的终端都已结束或已有标签页。
+terminal-other-host = 本项目有{ $count }个终端在另一个IDE版本的主机里运行（idetea { $ide }，pid { $pid }）。本版本不会重新连接它们；它们会一直运行到结束。`idetea status`会列出它们。
 terminal-previous-session = — 上次会话，{ $when } —
 agent-request-ignored = 此版本不认识的字段（已忽略）：{ $fields }
 agent-intro-sent = 已向智能体发送初始消息（它在此项目中的第一次）。可在 [agents] first_message 中修改文字。

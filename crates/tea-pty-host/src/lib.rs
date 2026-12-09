@@ -24,7 +24,10 @@
 //!
 //! No Windows ainda não existe (ConPTY e named pipes ficam para depois).
 
-/// Versão do protocolo. Uma IDE fala com um host da mesma versão.
+/// Versão do protocolo. Uma IDE fala com um host da mesma versão, no socket com o nome dela ([`socket_name`]); um
+/// host de outra versão continua no socket dele até seus terminais acabarem. Suba esta versão quando um pedido ou uma
+/// resposta mudar de um jeito que o outro lado não entenda; um campo novo e opcional não precisa (o `expire_secs`
+/// chegou assim: um host de antes o ignora, e os terminais dele não expiram).
 pub const VERSION: u64 = 1;
 
 /// Bytes guardados de cada terminal, para mostrar ao religar.
@@ -37,7 +40,7 @@ pub const IDLE: std::time::Duration = std::time::Duration::from_secs(10);
 mod unix;
 
 #[cfg(unix)]
-pub use unix::{Attached, Client, ensure, serve, socket_path, terminals};
+pub use unix::{Attached, Client, HostView, current, ensure, other_hosts, serve, socket_name, socket_path, terminals};
 
 /// Sem host no Windows: nenhum terminal.
 #[cfg(not(unix))]

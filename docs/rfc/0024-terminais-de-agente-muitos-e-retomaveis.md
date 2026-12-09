@@ -1,7 +1,7 @@
 # RFC 0024 — Terminais de agente: muitos, eficientes e retomáveis
 
 - **Status:** aprovada no painel em 2026-11-23: M1 e M2 nesta versão, M3 depois do uso. Desenho do M3 aprovado em
-  2026-12-01. Base: `main` em `2e08d33`
+  2026-12-01; M3 concluído em 2026-12-09 (persistência ligada por padrão desde a v0.24.0). Base: `main` em `2e08d33`
   (ACP revertido).
 - **Substitui:** as RFCs 0022 (cliente ACP) e 0023 (acabamento da sessão ACP), que entraram na `main` em `7ba0695`
   e `bb25311` e saíram no revert `2e08d33`. A decisão está na [ADR 0003](../decisions/0003-agentes-no-terminal-sem-acp.md).
@@ -221,7 +221,7 @@ Os três itens entraram, cada um aprovado em teste manual. Onde o feito difere d
   gravar ao fechar, as extensões recebem `CoreEvent::Closing`; o `iced_term` ganhou `Terminal::text` e
   `BackendSettings::preamble` (ver `crates/iced_term/UPSTREAM.md`).
 
-## M3 — o processo sobrevive à IDE (experimental)
+## M3 — o processo sobrevive à IDE
 
 Para o servidor de desenvolvimento, o build longo e o agente no meio de um turno, que não podem morrer quando a
 IDE fecha, trava ou é reinstalada.
@@ -375,6 +375,21 @@ terminal entre duas IDEs abertas ao mesmo tempo (a segunda vê "aberto em outra 
     resize quando o widget mede a área de verdade, e redesenha uma vez.
   - Testes: a expiração (sozinho, ligado, sem prazo e religado no meio do caminho), a linha de cada terminal no
     `idetea status`, e o terminal religado que mantém o tamanho até ser medido.
+- **2026-12-09, fechamento:** o risco "atualizar a IDE" do desenho.
+  - **Cada versão do protocolo tem o seu socket:** a 1 continua em `pty-host.sock`; as seguintes ficam em
+    `pty-host-v<N>.sock`, ao lado. Uma IDE com protocolo novo sobe o host dela sem brigar com o antigo, que segue com
+    os terminais dele até acabarem (e então sai sozinho). A versão do protocolo só sobe quando um pedido ou uma
+    resposta mudar de um jeito que o outro lado não entenda; campo novo e opcional não sobe (o `expire_secs` chegou
+    assim, e por isso continua 1: subir agora faria quem atualiza da 0.24 perder a religação dos terminais vivos).
+  - **A IDE acha os hosts de outras versões:** ao abrir o projeto (e no `terminal.orphans`), avisa quantos terminais
+    do projeto rodam num deles, com a versão da IDE e o pid. Não os religa: o protocolo pode ser outro.
+  - **`idetea status`** mostra também esses hosts e os terminais do projeto neles; no `--json`, `host` (pid e
+    versão da IDE do host atual) e `other_hosts`. Um host da mesma versão do protocolo mas de uma IDE mais antiga
+    aparece com a versão dela: um host da 0.23 ignora o `persist_days`, e os terminais dele só acabam quando
+    terminam.
+  - Teste: os hosts de outra versão achados ao lado do nosso, só com os terminais do projeto.
+  - **O M3 está concluído.** Continua fora: o Windows (ConPTY e named pipes), religar de outra máquina e dividir um
+    terminal entre duas IDEs abertas.
 
 ## O que fica de fora
 

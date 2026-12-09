@@ -549,6 +549,7 @@ status-terminal-running = 运行中
 status-terminal-exited = 已结束，代码 { $code }
 status-terminal-attached = 有标签页
 status-terminal-alone = 没有标签页
+status-other-host = 另一个IDE版本的主机里的终端（pid { $pid }，idetea { $ide }；本版本不会重新连接它们，它们会自行结束）：
 open-usage =
     用法：idetea open <file[:line[:column]]>
     

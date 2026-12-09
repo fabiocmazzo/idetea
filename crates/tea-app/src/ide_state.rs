@@ -210,20 +210,22 @@ pub fn run_status(args: &[String], cwd: &Path) -> i32 {
     }
     let root = project_root(cwd);
     // Os terminais do projeto que o `idetea pty-host` segura (RFC 0024, M3): vivos mesmo com a IDE fechada.
-    let terminals = tea_pty_host::terminals(&root).unwrap_or_default();
+    let hosts = Hosts::of(&root);
     let Some(state) = live(&root) else {
         if as_json {
-            println!("{}", json!({"open": false, "terminals": terminals}));
+            let mut v = json!({"open": false});
+            hosts.fill(&mut v);
+            println!("{v}");
         } else {
             eprintln!("{}", fl!("status-not-open", root = root.display().to_string()));
-            print_terminals(&terminals);
+            hosts.print();
         }
         return EXIT_NOT_OPEN;
     };
     if as_json {
         let mut v = serde_json::to_value(&state).unwrap_or_default();
         v["open"] = true.into();
-        v["terminals"] = terminals.into();
+        hosts.fill(&mut v);
         println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
         return EXIT_OK;
     }
@@ -235,18 +237,75 @@ pub fn run_status(args: &[String], cwd: &Path) -> i32 {
         let mark = if f.modified { fl!("status-modified") } else { String::new() };
         println!("  {}:{}:{}{mark}", f.path, f.line, f.column);
     }
-    print_terminals(&terminals);
+    hosts.print();
     EXIT_OK
 }
 
-/// Os terminais do host, um por linha: o nome (ou o programa), se roda ou como terminou, e se há uma aba ligada.
-fn print_terminals(terminals: &[serde_json::Value]) {
-    if terminals.is_empty() {
-        return;
+/// Os hosts de terminais do usuário, com os terminais deste projeto: o desta versão do protocolo e os de outras
+/// (uma IDE atualizada com terminais vivos no host de antes; esta não os religa).
+#[derive(Default)]
+struct Hosts {
+    /// O desta versão.
+    current: Option<Host>,
+    /// Os de outras versões, só os que têm terminais do projeto.
+    others: Vec<Host>,
+}
+
+/// Um host: o pid, a versão da IDE de que veio, a do protocolo e os terminais do projeto.
+struct Host {
+    pid: Option<u64>,
+    ide: String,
+    protocol: Option<u64>,
+    terminals: Vec<serde_json::Value>,
+}
+
+impl Hosts {
+    #[cfg(unix)]
+    fn of(root: &Path) -> Self {
+        let host = |h: tea_pty_host::HostView| Host { pid: h.pid, ide: h.ide, protocol: h.protocol, terminals: h.terminals };
+        Self {
+            current: tea_pty_host::current(root).map(host),
+            others: tea_pty_host::other_hosts(root).into_iter().filter(|h| !h.terminals.is_empty()).map(host).collect(),
+        }
     }
-    println!("{}", fl!("status-terminals"));
-    for t in terminals {
-        println!("  {}", terminal_line(t));
+
+    #[cfg(not(unix))]
+    fn of(_root: &Path) -> Self {
+        Self::default()
+    }
+
+    /// `terminals` (os do host desta versão), `host` (pid e versão da IDE) e `other_hosts`.
+    fn fill(&self, v: &mut serde_json::Value) {
+        v["terminals"] = self.current.as_ref().map(|h| h.terminals.clone()).unwrap_or_default().into();
+        v["host"] = match &self.current {
+            Some(h) => json!({"pid": h.pid, "ide": h.ide}),
+            None => serde_json::Value::Null,
+        };
+        v["other_hosts"] = self
+            .others
+            .iter()
+            .map(|h| json!({"pid": h.pid, "ide": h.ide, "protocol": h.protocol, "terminals": h.terminals}))
+            .collect::<Vec<_>>()
+            .into();
+    }
+
+    /// Os terminais, um por linha, sob o host de cada um.
+    fn print(&self) {
+        if let Some(h) = &self.current
+            && !h.terminals.is_empty()
+        {
+            println!("{}", fl!("status-terminals"));
+            for t in &h.terminals {
+                println!("  {}", terminal_line(t));
+            }
+        }
+        for h in &self.others {
+            let pid = h.pid.map_or_else(|| "?".to_string(), |p| p.to_string());
+            println!("{}", fl!("status-other-host", pid = pid, ide = h.ide.clone()));
+            for t in &h.terminals {
+                println!("  {}", terminal_line(t));
+            }
+        }
     }
 }
 

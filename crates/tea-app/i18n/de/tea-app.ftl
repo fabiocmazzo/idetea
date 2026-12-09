@@ -554,6 +554,7 @@ status-terminal-running = läuft
 status-terminal-exited = beendet mit Code { $code }
 status-terminal-attached = mit Tab
 status-terminal-alone = ohne Tab
+status-other-host = Terminals in einem Host einer anderen IDE-Version (pid { $pid }, idetea { $ide }; diese verbindet sie nicht neu, sie enden von selbst):
 open-usage =
     Aufruf: idetea open <Datei[:Zeile[:Spalte]]>
     
