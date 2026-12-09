@@ -146,10 +146,12 @@ scrollback = 10000
 # Guardar o texto das abas ao fechar e mostrá-lo ao reabrir, acima do prompt novo. Desligado: o terminal tem
 # senhas, tokens e saídas de `env`, e a IDE não sabe o que é segredo. Fica fora do projeto, só você lê.
 keep_scrollback = false
-# Experimental (RFC 0024, M3): os terminais (shells, agentes, a tarefa e os pedidos) rodam num processo à parte
-# (`idetea pty-host`) e continuam vivos quando a IDE fecha; ao reabrir o projeto, cada aba volta ligada ao mesmo
-# programa. Fechar a aba encerra o programa. Linux e macOS.
-persist = false
+# Os terminais (shells, agentes, a tarefa e os pedidos) rodam num processo à parte (`idetea pty-host`) e continuam
+# vivos quando a IDE fecha; ao reabrir o projeto, cada aba volta ligada ao mesmo programa. Fechar a aba encerra o
+# programa. Linux e macOS (no Windows, os terminais fecham com a IDE). `false`: fecham com a IDE em todo lugar.
+persist = true
+# Um terminal que ficou no host sem nenhuma IDE ligada é encerrado depois destes dias. 0: nunca.
+persist_days = 7
 
 # Busca no projeto (painel de baixo).
 [search]
@@ -446,13 +448,15 @@ pub struct TerminalConfig {
     pub scrollback: usize,
     /// Guarda o texto das abas ao fechar e o mostra ao reabrir (RFC 0024, M2). Desligado por padrão.
     pub keep_scrollback: bool,
-    /// Os terminais rodam no `idetea pty-host` e sobrevivem à IDE (RFC 0024, M3). Experimental, desligado por padrão.
+    /// Os terminais rodam no `idetea pty-host` e sobrevivem à IDE (RFC 0024, M3). Ligado por padrão (Linux e macOS).
     pub persist: bool,
+    /// Dias que um terminal fica no host sem nenhuma IDE ligada antes de ser encerrado; 0: nunca.
+    pub persist_days: u32,
 }
 
 impl Default for TerminalConfig {
     fn default() -> Self {
-        Self { scrollback: 10_000, keep_scrollback: false, persist: false }
+        Self { scrollback: 10_000, keep_scrollback: false, persist: true, persist_days: 7 }
     }
 }
 
@@ -738,7 +742,8 @@ mod tests {
         assert_eq!(layers(&["[terminal]\nscrollback = 0"]).terminal.scrollback, 0);
         assert!(!layers(&[]).terminal.keep_scrollback);
         assert!(layers(&["[terminal]\nkeep_scrollback = true"]).terminal.keep_scrollback);
-        assert!(!c.terminal.persist && layers(&["[terminal]\npersist = true"]).terminal.persist);
+        assert!(c.terminal.persist && !layers(&["[terminal]\npersist = false"]).terminal.persist);
+        assert_eq!((c.terminal.persist_days, layers(&["[terminal]\npersist_days = 0"]).terminal.persist_days), (7, 0));
         assert!(!c.ui.splash, "a splash vem desligada");
         assert_eq!(c.editor, EditorConfig::default(), "o texto e o Default dizem o mesmo");
         assert_eq!(layers(&["[editor]\ntab_size = 0"]).editor.tab_size, 1);

@@ -384,6 +384,8 @@ pub struct TerminalExtension {
     next_preamble: Vec<u8>,
     /// `[terminal] persist`: os terminais novos abrem no `idetea pty-host` (RFC 0024, M3).
     persist: bool,
+    /// `[terminal] persist_days`: o host encerra um terminal sem aba ligada há esse tanto de dias (0: nunca).
+    persist_days: u32,
     /// Terminais religados do host: o `IDETEA_TERMINAL` que eles receberam de outra IDE, pelo id do terminal aqui.
     hooks: BTreeMap<u64, String>,
     /// Terminais do host que nenhuma aba reclamou ao abrir (id, nome e `IDETEA_TERMINAL`), esperando o usuário.
@@ -495,6 +497,7 @@ impl Default for TerminalExtension {
             keep_scrollback: false,
             next_preamble: Vec::new(),
             persist: false,
+            persist_days: 7,
             hooks: BTreeMap::new(),
             orphans: Vec::new(),
             split: None,
@@ -628,7 +631,7 @@ impl TerminalExtension {
         let back = &mut settings.backend;
         self.tab_env(&mut back.env);
         let cwd = back.working_directory.clone().unwrap_or_else(|| self.root.clone());
-        match host::spawn(&back.program, &back.args, &cwd, &back.env, &self.root, title) {
+        match host::spawn(&back.program, &back.args, &cwd, &back.env, &self.root, title, self.persist_days) {
             Ok(opened) => {
                 // O que o programa escreveu antes de a aba ligar (o primeiro prompt).
                 self.next_preamble.extend(opened.buffered);
@@ -1307,7 +1310,16 @@ impl TerminalExtension {
     fn new_terminal(&mut self, mut settings: Settings) -> std::io::Result<Terminal> {
         settings.backend.preamble = std::mem::take(&mut self.next_preamble);
         self.tab_env(&mut settings.backend.env);
+        #[cfg(unix)]
+        let remote = settings.backend.remote.is_some();
+        #[cfg(not(unix))]
+        let remote = false;
         let mut term = Terminal::new(self.next_id, settings)?;
+        // No host, o terminal começa no tamanho em que o programa desenha, até o widget medir: uma estimativa aqui
+        // seria um resize a mais, e o programa (o zsh, o Claude Code) se redesenharia duas vezes.
+        if remote {
+            return Ok(term);
+        }
         // Sem medida ainda (nenhum terminal apareceu), o `iced_term` usaria uma área de 80×50 px: umas 10 colunas e
         // 2 linhas, e a saída de um comando curto sumiria espremida antes de o widget medir. Uma estimativa até lá.
         let size = self.size.unwrap_or(SIZE_GUESS);
@@ -2013,6 +2025,7 @@ impl TerminalExtension {
             self.scrollback = config.scrollback;
             self.keep_scrollback = config.keep_scrollback;
             self.persist = config.persist;
+            self.persist_days = config.persist_days;
         }
         if let CoreEvent::Closing = event {
             self.save_tabs();
@@ -2332,6 +2345,7 @@ impl Extension for TerminalExtension {
         self.scrollback = config.scrollback;
         self.keep_scrollback = config.keep_scrollback;
         self.persist = config.persist;
+        self.persist_days = config.persist_days;
         self.saved_path = saved_path(&self.root);
         let mut restored = Task::none();
         if let Some(path) = self.saved_path.clone() {

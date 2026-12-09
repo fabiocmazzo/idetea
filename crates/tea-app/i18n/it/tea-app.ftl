@@ -543,12 +543,18 @@ status-usage =
     
     Che cosa mostra l'IDE aperto in questo progetto: la scheda attiva con il cursore e i file aperti
     (con "non salvato" su quelli con modifiche). --json: lo stesso in JSON, con "open".
+    Anche i terminali del progetto tenuti da idetea pty-host (vivi anche con l'IDE chiuso; con --json, in "terminals").
     Codici di uscita: 0 aperto, 2 argomento non valido, 3 l'IDE non è aperto in questo progetto.
 status-bad-arg = argomento sconosciuto: { $arg }
 status-not-open = l'IDE non è aperto in questo progetto ({ $root })
 status-active = attivo: { $path }
 status-no-active = nessun file attivo
 status-modified = {" "}(non salvato)
+status-terminals = Terminali nell'host (continuano con l'IDE chiuso):
+status-terminal-running = attivo
+status-terminal-exited = terminato con codice { $code }
+status-terminal-attached = con scheda
+status-terminal-alone = senza scheda
 open-usage =
     Uso: idetea open <file[:line[:column]]>
     

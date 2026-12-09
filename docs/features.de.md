@@ -135,12 +135,14 @@ Die vollständige Liste, für die technische Leserschaft. Die Kurzfassung steht 
 - `[terminal] keep_scrollback = true` behält beim Schließen die letzten Zeilen jeder Registerkarte und zeigt sie
   einmal über dem neuen Prompt. Standardmäßig aus: ein Terminal enthält Passwörter und Tokens. Der Text bleibt
   außerhalb des Projekts und ist nur für dich lesbar.
-- Experimentell: `[terminal] persist = true` lässt die Terminals (Shells, Agenten, die Aufgabe und Agenten-Anfragen)
-  in einem eigenen Prozess laufen (`idetea pty-host`), sodass sie weiterlaufen, wenn die IDE geschlossen wird. Beim
-  erneuten Öffnen des Projekts verbindet sich jede Registerkarte ohne Rückfrage wieder mit demselben Programm und
-  zeigt seinen Bildschirm. Terminals, die keine Registerkarte beansprucht (nach einem Absturz), werden beim Öffnen
-  aufgelistet, zum Wiederverbinden oder Beenden. Eine Registerkarte zu schließen beendet ihr Programm. Nur Linux und
-  macOS; standardmäßig aus.
+- `[terminal] persist` (standardmäßig an; Linux und macOS) lässt die Terminals (Shells, Agenten, die Aufgabe und
+  Agenten-Anfragen) in einem eigenen Prozess laufen (`idetea pty-host`), sodass sie weiterlaufen, wenn die IDE
+  geschlossen wird, abstürzt oder neu installiert wird. Beim erneuten Öffnen des Projekts verbindet sich jede
+  Registerkarte ohne Rückfrage wieder mit demselben Programm und zeigt seinen Bildschirm. Terminals, die keine
+  Registerkarte beansprucht (nach einem Absturz), werden beim Öffnen aufgelistet, zum Wiederverbinden oder Beenden.
+  Eine Registerkarte zu schließen beendet ihr Programm; ein Terminal ohne verbundene IDE wird nach
+  `[terminal] persist_days` (standardmäßig 7) beendet. `idetea status` listet die Terminals des Projekts im Host.
+  `persist = false` (und vorerst Windows) schließt die Terminals mit der IDE.
 
 ## Git
 

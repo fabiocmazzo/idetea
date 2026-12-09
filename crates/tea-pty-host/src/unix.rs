@@ -8,7 +8,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use alacritty_terminal::event::{OnResize, WindowSize};
 use alacritty_terminal::tty::{self, ChildEvent, EventedPty, Pty};
@@ -18,6 +18,18 @@ use crate::{BUFFER, VERSION};
 
 /// Quanto o host espera um cliente lento antes de desligá-lo (o terminal não para por causa dele).
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// De quanto em quanto tempo ver quem passou do `expire`.
+const SWEEP: Duration = Duration::from_secs(1);
+
+/// Os terminais de `project` no host deste usuário (como o `list` os descreve), sem subir um host para olhar.
+/// `None`: nenhum host rodando.
+pub fn terminals(project: &Path) -> Option<Vec<Value>> {
+    let path = socket_path().ok()?;
+    let mut client = Client::connect(&path).ok()?;
+    let list = client.request(&json!({"op": "list", "project": project})).ok()?;
+    list["terminals"].as_array().cloned()
+}
 
 /// O socket do host: `$XDG_RUNTIME_DIR/idetea/pty-host.sock`, senão `/tmp/idetea-<uid>/pty-host.sock`. A pasta é
 /// criada com 0700; uma que já existe precisa ser do usuário e não aberta para mais ninguém.
@@ -82,6 +94,10 @@ struct Term {
     client: Option<UnixStream>,
     /// Para escrever no terminal e redimensionar. `None` depois do `kill`.
     pty: Option<Pty>,
+    /// Encerrar depois deste tempo sem nenhuma conexão ligada (`expire_secs` no `spawn`; `None`: nunca).
+    expire: Option<Duration>,
+    /// Desde quando está sem conexão ligada (visto pela última varredura, [`sweep`]).
+    alone_since: Option<SystemTime>,
 }
 
 impl Term {
@@ -132,7 +148,12 @@ pub fn serve(path: &Path, idle: Duration) -> Result<(), String> {
     let state: Shared = Arc::default();
     let conns = Arc::new(AtomicUsize::new(0));
     let mut quiet_since = Instant::now();
+    let mut swept = Instant::now();
     loop {
+        if swept.elapsed() >= SWEEP {
+            swept = Instant::now();
+            sweep(&state, SystemTime::now());
+        }
         match listener.accept() {
             Ok((stream, _)) => {
                 let _ = stream.set_nonblocking(false);
@@ -233,17 +254,45 @@ fn handle(request: &Value, state: &Shared) -> Value {
         }
         "kill" => {
             let id = request["id"].as_u64().unwrap_or(u64::MAX);
-            let Some(term) = lock(state).terms.remove(&id) else { return fail("terminal desconhecido") };
-            // Soltar o `Pty` manda SIGHUP ao processo e espera por ele.
-            let pty = {
-                let mut t = lock(&term);
-                t.client = None;
-                t.pty.take()
-            };
-            drop(pty);
+            if !forget(state, id) {
+                return fail("terminal desconhecido");
+            }
             json!({"ok": true})
         }
         other => fail(format!("op desconhecida: {other:?}")),
+    }
+}
+
+/// Encerra (SIGHUP, ao soltar o `Pty`) e esquece o terminal `id`. `false`: não havia.
+fn forget(state: &Shared, id: u64) -> bool {
+    let Some(term) = lock(state).terms.remove(&id) else { return false };
+    let pty = {
+        let mut t = lock(&term);
+        t.client = None;
+        t.pty.take()
+    };
+    drop(pty);
+    true
+}
+
+/// Marca desde quando cada terminal está sem conexão e encerra os que passaram do `expire` assim (RFC 0024, M3:
+/// `[terminal] persist_days`, um shell esquecido não roda para sempre).
+fn sweep(state: &Shared, now: SystemTime) {
+    let terms: Vec<(u64, Arc<Mutex<Term>>)> = lock(state).terms.iter().map(|(id, t)| (*id, t.clone())).collect();
+    for (id, term) in terms {
+        let expired = {
+            let mut t = lock(&term);
+            if t.client.is_some() {
+                t.alone_since = None;
+                false
+            } else {
+                let since = *t.alone_since.get_or_insert(now);
+                t.expire.is_some_and(|limit| now.duration_since(since).unwrap_or_default() >= limit)
+            }
+        };
+        if expired {
+            forget(state, id);
+        }
     }
 }
 
@@ -302,6 +351,8 @@ fn spawn(request: &Value, state: &Shared) -> Value {
         buffer: VecDeque::new(),
         client: None,
         pty: Some(pty),
+        expire: request["expire_secs"].as_u64().filter(|s| *s > 0).map(Duration::from_secs),
+        alone_since: None,
     }));
     lock(state).terms.insert(id, term.clone());
     std::thread::spawn(move || read_loop(file, &term));
@@ -616,6 +667,56 @@ mod tests {
         c.request(&json!({"op": "kill", "id": id})).unwrap();
         drop(c);
         assert_eq!(host.join().unwrap(), Ok(()));
+    }
+
+    /// `expire`: um terminal sem conexão ligada por mais que isso é encerrado e esquecido; um ligado, ou sem prazo,
+    /// fica. O tempo conta de quando a varredura o viu sozinho, e religar zera a conta.
+    #[test]
+    fn a_terminal_left_alone_too_long_is_ended() {
+        let hour = Duration::from_secs(3600);
+        let state: Shared = Arc::default();
+        // Sem PTY: só a conta do tempo importa aqui (o `kill` de verdade está nos outros testes).
+        let add = |id: u64, expire: Option<Duration>, linked: bool| {
+            let term = Term {
+                project: String::new(),
+                title: String::new(),
+                hook: String::new(),
+                program: "/bin/sh".into(),
+                args: vec![],
+                pid: 0,
+                size: (80, 24),
+                exited: None,
+                buffer: VecDeque::new(),
+                client: linked.then(|| UnixStream::pair().unwrap().0),
+                pty: None,
+                expire,
+                alone_since: None,
+            };
+            lock(&state).terms.insert(id, Arc::new(Mutex::new(term)));
+        };
+        let (alone, linked, forever, back) = (1, 2, 3, 4);
+        add(alone, Some(hour), false);
+        add(linked, Some(hour), true);
+        add(forever, None, false);
+        add(back, Some(hour), false);
+        let ids = || lock(&state).terms.keys().copied().collect::<Vec<u64>>();
+        let t0 = SystemTime::now();
+        sweep(&state, t0);
+        // Meia hora depois, o `back` é religado; mais meia hora e desliga de novo.
+        lock(&state).terms[&back].lock().unwrap().client = Some(UnixStream::pair().unwrap().0);
+        sweep(&state, t0 + hour / 2);
+        lock(&state).terms[&back].lock().unwrap().client = None;
+        sweep(&state, t0 + hour - Duration::from_secs(1));
+        assert_eq!(ids(), vec![alone, linked, forever, back], "ainda não deu o tempo");
+        sweep(&state, t0 + hour);
+        assert_eq!(ids(), vec![linked, forever, back], "o sozinho saiu; o ligado, o sem prazo e o religado ficam");
+        sweep(&state, t0 + hour * 2 - Duration::from_secs(2));
+        assert_eq!(ids(), vec![linked, forever, back], "a conta do religado recomeçou quando ele desligou");
+        sweep(&state, t0 + hour * 2);
+        assert_eq!(ids(), vec![linked, forever]);
+        for id in ids() {
+            forget(&state, id);
+        }
     }
 
     #[test]

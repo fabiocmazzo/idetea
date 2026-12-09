@@ -537,12 +537,18 @@ status-usage =
     
     本项目里打开的IDE正在显示什么：带着光标的活动选项卡，以及打开的文件
     （有更改的标成“未保存”）。--json：同样的内容，JSON，带字段 "open"。
+    还有idetea pty-host保留的本项目终端（IDE关闭后仍在运行；--json时在"terminals"里）。
     退出码：0表示开着，2表示参数不对，3表示IDE没在这个项目里打开。
 status-bad-arg = 未知参数：{ $arg }
 status-not-open = IDE没在这个项目里打开（{ $root }）
 status-active = 活动：{ $path }
 status-no-active = 没有活动文件
 status-modified = {" "}（未保存）
+status-terminals = 主机里的终端（IDE关闭后仍在运行）：
+status-terminal-running = 运行中
+status-terminal-exited = 已结束，代码 { $code }
+status-terminal-attached = 有标签页
+status-terminal-alone = 没有标签页
 open-usage =
     用法：idetea open <file[:line[:column]]>
     

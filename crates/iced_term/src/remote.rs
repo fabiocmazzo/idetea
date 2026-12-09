@@ -266,4 +266,42 @@ mod tests {
         assert!(text.contains("linha 1999"), "{text}");
         drop((rx, theirs));
     }
+
+    struct Recorder(Arc<Mutex<Vec<(u16, u16)>>>);
+
+    impl RemoteControl for Recorder {
+        fn resize(&mut self, cols: u16, rows: u16) {
+            self.0.lock().unwrap().push((cols, rows));
+        }
+        fn exit_code(&mut self) -> Option<i32> {
+            None
+        }
+    }
+
+    /// A terminal reattached at 100×30 keeps that size until the widget measures the area: a command before that
+    /// (the font sync) does not shrink it to the provisional layout, and the program gets no resize to anything else.
+    #[test]
+    fn a_remote_terminal_keeps_its_size_until_measured() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let sizes = Arc::new(Mutex::new(Vec::new()));
+        let control = Box::new(Recorder(sizes.clone()));
+        let settings = BackendSettings {
+            remote: Some(RemoteSlot::new(Remote { data: ours, pid: None, size: Some((100, 30)), control })),
+            ..BackendSettings::default()
+        };
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut backend = Backend::new(1, tx, settings).unwrap();
+        let cell = iced::Size::new(8.4, 17.0);
+        backend.fit_layout(cell);
+        backend.handle(crate::backend::Command::Resize(None, Some(cell)));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(sizes.lock().unwrap().iter().all(|s| *s == (100, 30)), "{:?}", sizes.lock().unwrap());
+        backend.handle(crate::backend::Command::Resize(Some(iced::Size::new(8.0 * 50.0 + 8.0, 17.0 * 20.0)), None));
+        let end = Instant::now() + Duration::from_secs(5);
+        while sizes.lock().unwrap().last() != Some(&(50, 20)) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(sizes.lock().unwrap().last(), Some(&(50, 20)), "the widget's size goes to the program");
+        drop(theirs);
+    }
 }

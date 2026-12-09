@@ -152,11 +152,13 @@ La liste complète, pour le lecteur technique. Pour la version courte, voir le [
 - `[terminal] keep_scrollback = true` garde les dernières lignes de chaque onglet à la fermeture et les affiche une
   fois au-dessus de la nouvelle invite. Désactivé par défaut : un terminal contient des mots de passe et des jetons.
   Le texte reste hors du projet, lisible par vous seul.
-- Expérimental : `[terminal] persist = true` fait tourner les terminaux (shells, agents, la tâche et les demandes
-  d’agents) dans un processus à part (`idetea pty-host`), qui continuent quand l’IDE se ferme. À la réouverture du
-  projet, chaque onglet se reconnecte sans rien demander au même programme et affiche son écran. Les terminaux
-  qu’aucun onglet ne réclame (après un plantage) sont listés à l’ouverture, pour les reconnecter ou les arrêter.
-  Fermer un onglet termine son programme. Linux et macOS seulement ; désactivé par défaut.
+- `[terminal] persist` (activé par défaut ; Linux et macOS) fait tourner les terminaux (shells, agents, la tâche et
+  les demandes d’agents) dans un processus à part (`idetea pty-host`), qui continuent quand l’IDE se ferme, plante ou
+  est réinstallé. À la réouverture du projet, chaque onglet se reconnecte sans rien demander au même programme et
+  affiche son écran. Les terminaux qu’aucun onglet ne réclame (après un plantage) sont listés à l’ouverture, pour les
+  reconnecter ou les arrêter. Fermer un onglet termine son programme ; un terminal sans IDE connecté depuis
+  `[terminal] persist_days` (7 par défaut) est arrêté. `idetea status` liste les terminaux du projet dans l’hôte.
+  `persist = false` (et Windows, pour l’instant) ferme les terminaux avec l’IDE.
 
 ## Git
 

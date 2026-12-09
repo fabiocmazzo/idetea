@@ -209,17 +209,21 @@ pub fn run_status(args: &[String], cwd: &Path) -> i32 {
         }
     }
     let root = project_root(cwd);
+    // Os terminais do projeto que o `idetea pty-host` segura (RFC 0024, M3): vivos mesmo com a IDE fechada.
+    let terminals = tea_pty_host::terminals(&root).unwrap_or_default();
     let Some(state) = live(&root) else {
         if as_json {
-            println!("{}", json!({"open": false}));
+            println!("{}", json!({"open": false, "terminals": terminals}));
         } else {
             eprintln!("{}", fl!("status-not-open", root = root.display().to_string()));
+            print_terminals(&terminals);
         }
         return EXIT_NOT_OPEN;
     };
     if as_json {
         let mut v = serde_json::to_value(&state).unwrap_or_default();
         v["open"] = true.into();
+        v["terminals"] = terminals.into();
         println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
         return EXIT_OK;
     }
@@ -231,7 +235,34 @@ pub fn run_status(args: &[String], cwd: &Path) -> i32 {
         let mark = if f.modified { fl!("status-modified") } else { String::new() };
         println!("  {}:{}:{}{mark}", f.path, f.line, f.column);
     }
+    print_terminals(&terminals);
     EXIT_OK
+}
+
+/// Os terminais do host, um por linha: o nome (ou o programa), se roda ou como terminou, e se há uma aba ligada.
+fn print_terminals(terminals: &[serde_json::Value]) {
+    if terminals.is_empty() {
+        return;
+    }
+    println!("{}", fl!("status-terminals"));
+    for t in terminals {
+        println!("  {}", terminal_line(t));
+    }
+}
+
+fn terminal_line(t: &serde_json::Value) -> String {
+    let id = t["id"].as_u64().unwrap_or_default();
+    let name = match t["title"].as_str().filter(|s| !s.is_empty()) {
+        Some(title) => title.to_string(),
+        None => t["program"].as_str().unwrap_or_default().rsplit('/').next().unwrap_or_default().to_string(),
+    };
+    let state = if t["running"] == true {
+        fl!("status-terminal-running")
+    } else {
+        fl!("status-terminal-exited", code = t["code"].as_i64().map_or_else(|| "?".to_string(), |c| c.to_string()))
+    };
+    let tab = if t["attached"] == true { fl!("status-terminal-attached") } else { fl!("status-terminal-alone") };
+    format!("{id}  {name}  ({state}, {tab})")
 }
 
 /// `arquivo[:linha[:coluna]]` → caminho, linha e coluna (começando em 1).
@@ -424,5 +455,14 @@ mod tests {
         assert_eq!(run_open(&["a.txt:2:3".into()], &root), EXIT_OK);
         assert_eq!(ide.join().unwrap(), vec![OpenRequest { path: root.join("a.txt"), line: 2, column: 3 }]);
         assert_eq!(std::fs::read_to_string(requests_dir(&root).join(".gitignore")).unwrap(), "*\n");
+    }
+
+    #[test]
+    fn a_host_terminal_in_one_line() {
+        let shell = json!({"id": 3, "title": "", "program": "/usr/bin/zsh", "running": true, "attached": false});
+        let task = json!({"id": 4, "title": "build", "program": "/bin/sh", "running": false, "code": 2, "attached": true});
+        let (a, b) = (terminal_line(&shell), terminal_line(&task));
+        assert!(a.starts_with("3  zsh  (") && a.contains(&fl!("status-terminal-running")) && a.contains(&fl!("status-terminal-alone")), "{a}");
+        assert!(b.starts_with("4  build  (") && b.contains(&fl!("status-terminal-attached")), "{b}");
     }
 }

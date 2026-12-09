@@ -159,6 +159,8 @@ pub struct Backend {
     resolve_path: Option<PathResolver>,
     /// The shell's process, to find its current folder (unix only).
     shell_pid: Option<u32>,
+    /// The size came from a remote terminal: see [`Backend::fit_layout`].
+    remote_sized: bool,
 }
 
 impl Backend {
@@ -181,12 +183,15 @@ impl Backend {
         };
         #[cfg_attr(not(unix), allow(unused_mut))]
         let mut terminal_size = TerminalSize::default();
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut remote_sized = false;
         #[cfg(unix)]
         let remote = settings.remote.as_ref().and_then(crate::remote::RemoteSlot::take);
         #[cfg(unix)]
         if let Some((cols, lines)) = remote.as_ref().and_then(|r| r.size).filter(|&(c, l)| c > 0 && l > 0) {
             terminal_size.num_cols = cols;
             terminal_size.num_lines = lines;
+            remote_sized = true;
         }
         #[cfg(not(unix))]
         let remote: Option<std::convert::Infallible> = None;
@@ -250,7 +255,26 @@ impl Backend {
             last_content: initial_content,
             resolve_path: settings.resolve_path,
             shell_pid,
+            remote_sized,
         })
+    }
+
+    /// A remote terminal starts at the size its program draws for; the layout (in pixels) is still the provisional
+    /// one, and the first command would recompute the size from it. With the cell size known, the layout becomes
+    /// the one that holds that size, so the terminal keeps it until the widget measures the real area: the program
+    /// gets one resize, not a provisional one first.
+    pub fn fit_layout(&mut self, cell: Size<f32>) {
+        if !self.remote_sized || cell.width < 1.0 || cell.height < 1.0 {
+            return;
+        }
+        self.size.cell_width = cell.width as u16;
+        self.size.cell_height = cell.height as u16;
+        let span = |n: u16, cell: u16| (u32::from(n) * u32::from(cell)) as f32;
+        self.size.layout_width = span(self.size.num_cols, self.size.cell_width)
+            + crate::view::SCROLLBAR_WIDTH
+            + 0.5;
+        self.size.layout_height =
+            span(self.size.num_lines, self.size.cell_height) + 0.5;
     }
 
     pub fn handle(&mut self, cmd: Command) -> Action {
