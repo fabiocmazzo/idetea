@@ -364,6 +364,17 @@ terminal entre duas IDEs abertas ao mesmo tempo (a segunda vê "aberto em outra 
   - Testes: a lista de órfãos (sem aba, do projeto, rodando e não religados), as abas salvas novas, os sinais de uma
     IDE que fechou, um `preamble` longo que não trava nem é respondido, e muitos eventos antes de alguém ler
     que não prendem o terminal.
+- **2026-12-08, etapa 4:** `[terminal] persist` passa a vir **ligado por padrão** (Linux e macOS; no Windows os
+  terminais continuam fechando com a IDE).
+  - **`[terminal] persist_days`** (padrão 7; 0: nunca): a IDE manda o prazo no `spawn` (`expire_secs`), e o host
+    varre os terminais a cada segundo, encerrando os que estão sem conexão ligada há mais que isso. A conta começa
+    quando a varredura vê o terminal sozinho, e religar a zera.
+  - **`idetea status`** lista também os terminais do projeto no host (nome ou programa, rodando ou o código com que
+    terminou, com ou sem aba), mesmo com a IDE fechada; no `--json`, em `"terminals"`. Olhar não sobe um host.
+  - **A aba religada começa no tamanho do terminal no host,** sem a estimativa de antes: o programa só recebe um
+    resize quando o widget mede a área de verdade, e redesenha uma vez.
+  - Testes: a expiração (sozinho, ligado, sem prazo e religado no meio do caminho), a linha de cada terminal no
+    `idetea status`, e o terminal religado que mantém o tamanho até ser medido.
 
 ## O que fica de fora
 

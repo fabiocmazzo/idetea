@@ -48,6 +48,9 @@ impl Terminal {
         let theme = Theme::new(settings.theme);
         let font = TermFont::new(settings.font);
 
+        let mut backend =
+            backend::Backend::new(id, backend_event_tx, settings.backend)?;
+        backend.fit_layout(font.measure);
         Ok(Self {
             id,
             widget_id: iced::widget::Id::unique(),
@@ -55,11 +58,7 @@ impl Terminal {
             theme,
             bindings: BindingsLayout::default(),
             cache: Cache::default(),
-            backend: backend::Backend::new(
-                id,
-                backend_event_tx,
-                settings.backend,
-            )?,
+            backend,
             backend_event_rx: Arc::new(Mutex::new(backend_event_rx)),
         })
     }

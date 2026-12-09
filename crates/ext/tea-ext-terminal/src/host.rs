@@ -24,7 +24,8 @@ fn endpoint() -> Result<(PathBuf, PathBuf), String> {
 }
 
 /// Abre `program` no host (subindo o host se preciso), na pasta `cwd`, e liga a ele. O programa recebe o ambiente
-/// desta IDE, não o de quem subiu o host, mais `env`. `title` é o nome com que ele aparece na lista dos órfãos.
+/// desta IDE, não o de quem subiu o host, mais `env`. `title` é o nome com que ele aparece na lista dos órfãos. O host
+/// o encerra depois de `days` dias sem nenhuma aba ligada (0: nunca).
 pub fn spawn(
     program: &str,
     args: &[String],
@@ -32,6 +33,7 @@ pub fn spawn(
     env: &HashMap<String, String>,
     project: &Path,
     title: &str,
+    days: u32,
 ) -> Result<Opened, String> {
     let (path, exe) = endpoint()?;
     let mut client = tea_pty_host::ensure(&path, &exe)?;
@@ -39,7 +41,8 @@ pub fn spawn(
     all.extend(env.iter().map(|(k, v)| (k.clone(), v.clone())));
     let answer = client
         .request(&json!({"op": "spawn", "program": program, "args": args, "cwd": cwd, "env": all,
-                         "cols": 80, "rows": 24, "project": project, "title": title}))
+                         "cols": 80, "rows": 24, "project": project, "title": title,
+                         "expire_secs": u64::from(days) * 86_400}))
         .map_err(|e| e.to_string())?;
     let Some(id) = answer["id"].as_u64() else {
         return Err(answer["error"].as_str().unwrap_or("spawn").to_string());

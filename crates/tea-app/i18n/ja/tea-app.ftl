@@ -525,12 +525,18 @@ status-usage =
     
     このプロジェクトで開いている IDE の表示です。カーソルのあるアクティブなタブと、開いているファイル
     (変更があるものには "unsaved")。--json は同じ内容を JSON で出し、"open" が付きます。
+    idetea pty-host が持つこのプロジェクトのターミナルも表示します (IDE を閉じても動いています。--json では "terminals")。
     終了コード: 0 開いている、2 引数が不正、3 このプロジェクトで IDE が開いていない。
 status-bad-arg = 不明な引数: { $arg }
 status-not-open = このプロジェクトで IDE は開いていません ({ $root })
 status-active = アクティブ: { $path }
 status-no-active = アクティブなファイルはありません
 status-modified = {" "}(未保存)
+status-terminals = ホストのターミナル (IDE を閉じても動き続けます):
+status-terminal-running = 実行中
+status-terminal-exited = コード { $code } で終了
+status-terminal-attached = タブあり
+status-terminal-alone = タブなし
 open-usage =
     使い方: idetea open <file[:line[:column]]>
     

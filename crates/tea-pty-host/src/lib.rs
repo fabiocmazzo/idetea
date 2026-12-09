@@ -1,17 +1,18 @@
-//! `idetea pty-host` (RFC 0024, M3, etapa 1): um processo à parte que segura os terminais, para que eles continuem
+//! `idetea pty-host` (RFC 0024, M3): um processo à parte que segura os terminais, para que eles continuem
 //! rodando quando a IDE fecha, trava ou é reinstalada.
 //!
 //! - Abre os PTYs com o mesmo `alacritty_terminal::tty::new` que o terminal da IDE usa (mesmo shell e ambiente).
 //! - Guarda, de cada terminal, as últimas saídas cruas ([`BUFFER`]), só em memória.
 //! - Escuta num socket Unix numa pasta 0700 ([`socket_path`]) e só aceita conexões do mesmo usuário.
 //! - Sai sozinho quando não sobra terminal rodando nem conexão aberta ([`IDLE`]).
+//! - Encerra um terminal que ficou sem conexão ligada por mais que o `expire_secs` dele (`[terminal] persist_days`).
 //!
 //! O protocolo é uma linha JSON por pedido e por resposta (`{"op": "spawn", …}` → `{"ok": true, …}`):
 //!
 //! | `op` | campos | resposta |
 //! | --- | --- | --- |
 //! | `hello` | | `version`, `pid`, `ide` |
-//! | `spawn` | `program`, `args`, `cwd`, `env`, `cols`, `rows`, `project`, `title` | `id`, `pid` |
+//! | `spawn` | `program`, `args`, `cwd`, `env`, `cols`, `rows`, `project`, `title`, `expire_secs` | `id`, `pid` |
 //! | `list` | `project` (opcional) | `terminals`: `id`, `project`, `title`, `hook` (o `IDETEA_TERMINAL` do `env`), `program`, `args`, `pid`, `running`, `code`, `attached`, `cols`, `rows` |
 //! | `resize` | `id`, `cols`, `rows` | |
 //! | `kill` | `id` | encerra (SIGHUP) e esquece o terminal |
@@ -36,7 +37,13 @@ pub const IDLE: std::time::Duration = std::time::Duration::from_secs(10);
 mod unix;
 
 #[cfg(unix)]
-pub use unix::{Attached, Client, ensure, serve, socket_path};
+pub use unix::{Attached, Client, ensure, serve, socket_path, terminals};
+
+/// Sem host no Windows: nenhum terminal.
+#[cfg(not(unix))]
+pub fn terminals(_project: &std::path::Path) -> Option<Vec<serde_json::Value>> {
+    None
+}
 
 /// `idetea pty-host [--socket <caminho>]`: roda o host neste processo até não sobrar nada.
 pub fn run(args: &[String]) -> i32 {
