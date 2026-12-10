@@ -21,6 +21,45 @@ pub enum InputKind {
     Mouse(Button),
 }
 
+/// The keys that the kitty keyboard protocol's "disambiguate" flag reports as `CSI <code>;<mods> u`, when a program
+/// asks for it (`CSI > flags u`; Claude Code and Codex do). Without it, Ctrl+Enter and Shift+Enter are the same `\r`
+/// as Enter, and a lone Esc looks like the start of an Alt combination. Only Esc and Enter, Tab and Backspace with a
+/// modifier change: unmodified Enter, Tab and Backspace stay as in legacy mode (the protocol says so, so a shell
+/// still works after a program that left the mode on), and everything else keeps its legacy bytes, which the
+/// programs that ask for the protocol also read. See UPSTREAM.md.
+pub(crate) fn kitty_key(
+    key: Named,
+    modifiers: Modifiers,
+    mode: TermMode,
+) -> Option<Vec<u8>> {
+    if !mode.contains(TermMode::DISAMBIGUATE_ESC_CODES) {
+        return None;
+    }
+    let code = match key {
+        Named::Escape => 27,
+        Named::Enter => 13,
+        Named::Tab => 9,
+        Named::Backspace => 127,
+        _ => return None,
+    };
+    let mut mods = 0;
+    for (flag, bit) in [
+        (Modifiers::SHIFT, 1),
+        (Modifiers::ALT, 2),
+        (Modifiers::CTRL, 4),
+        (Modifiers::LOGO, 8),
+    ] {
+        if modifiers.contains(flag) {
+            mods |= bit;
+        }
+    }
+    match (key, mods) {
+        (Named::Escape, 0) => Some(b"\x1b[27u".to_vec()),
+        (_, 0) => None,
+        _ => Some(format!("\x1b[{code};{}u", mods + 1).into_bytes()),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding<T> {
     pub target: T,
@@ -228,7 +267,7 @@ fn default_keyboard_bindings() -> Vec<(Binding<InputKind>, BindingAction)> {
         "r",        Modifiers::CTRL; BindingAction::Char('\x12');
         "s",        Modifiers::CTRL; BindingAction::Char('\x13');
         "t",        Modifiers::CTRL; BindingAction::Char('\x14');
-        "u",        Modifiers::CTRL; BindingAction::Char('\x51');
+        "u",        Modifiers::CTRL; BindingAction::Char('\x15');
         "v",        Modifiers::CTRL; BindingAction::Char('\x16');
         "w",        Modifiers::CTRL; BindingAction::Char('\x17');
         "x",        Modifiers::CTRL; BindingAction::Char('\x18');
@@ -238,6 +277,8 @@ fn default_keyboard_bindings() -> Vec<(Binding<InputKind>, BindingAction)> {
         "]",        Modifiers::CTRL; BindingAction::Char('\x1d');
         "\'",       Modifiers::CTRL; BindingAction::Char('\x1c');
         "-",        Modifiers::CTRL; BindingAction::Char('\x1f');
+        // Without the kitty protocol, Ctrl+Enter is the same CR as Enter (as in xterm), not nothing.
+        Enter,      Modifiers::CTRL; BindingAction::Char('\x0d');
         // SHIFT
         Enter,      Modifiers::SHIFT; BindingAction::Char('\x0d');
         Backspace,  Modifiers::SHIFT; BindingAction::Char('\x7f');
@@ -251,6 +292,7 @@ fn default_keyboard_bindings() -> Vec<(Binding<InputKind>, BindingAction)> {
         ArrowLeft,  Modifiers::SHIFT; BindingAction::Esc("\x1b[1;2D".into());
         ArrowRight, Modifiers::SHIFT; BindingAction::Esc("\x1b[1;2C".into());
         // ALT
+        Enter,      Modifiers::ALT; BindingAction::Esc("\x1b\x0d".into());
         Backspace,  Modifiers::ALT; BindingAction::Esc("\x1b\x7f".into());
         End,        Modifiers::ALT; BindingAction::Esc("\x1b[1;3F".into());
         Home,       Modifiers::ALT; BindingAction::Esc("\x1b[1;3H".into());
@@ -496,5 +538,37 @@ mod tests {
             );
             assert_eq!(action, &found_action);
         }
+    }
+
+    /// With the kitty protocol's disambiguate flag on, Ctrl+Enter, Shift+Enter and the other modified Enter, Tab,
+    /// Backspace and Esc keys get their own `CSI u` sequence; unmodified Enter, Tab and Backspace stay legacy, and Esc
+    /// alone becomes `CSI 27 u`. With the flag off, nothing changes.
+    #[test]
+    fn modified_keys_under_the_kitty_protocol() {
+        use super::kitty_key;
+        let on = TermMode::DISAMBIGUATE_ESC_CODES;
+        let seq = |k, m| kitty_key(k, m, on).map(|v| String::from_utf8(v).unwrap());
+        assert_eq!(seq(Named::Enter, Modifiers::CTRL).as_deref(), Some("\x1b[13;5u"));
+        assert_eq!(seq(Named::Enter, Modifiers::SHIFT).as_deref(), Some("\x1b[13;2u"));
+        assert_eq!(seq(Named::Enter, Modifiers::ALT).as_deref(), Some("\x1b[13;3u"));
+        assert_eq!(seq(Named::Enter, Modifiers::CTRL | Modifiers::SHIFT).as_deref(), Some("\x1b[13;6u"));
+        assert_eq!(seq(Named::Tab, Modifiers::SHIFT).as_deref(), Some("\x1b[9;2u"));
+        assert_eq!(seq(Named::Backspace, Modifiers::CTRL).as_deref(), Some("\x1b[127;5u"));
+        assert_eq!(seq(Named::Escape, Modifiers::empty()).as_deref(), Some("\x1b[27u"));
+        assert_eq!(seq(Named::Enter, Modifiers::empty()), None, "Enter alone stays CR");
+        assert_eq!(seq(Named::ArrowUp, Modifiers::CTRL), None, "the other keys stay legacy");
+        assert_eq!(kitty_key(Named::Enter, Modifiers::CTRL, TermMode::empty()), None);
+    }
+
+    /// Without the protocol, Ctrl+Enter sends CR like Enter (it used to send nothing), Alt+Enter ESC CR, and Ctrl+U
+    /// is NAK (it used to send a "Q").
+    #[test]
+    fn legacy_enter_and_ctrl_u() {
+        let layout = BindingsLayout::default();
+        let mode = TermMode::empty();
+        let key = |k, m| layout.get_action(InputKind::KeyCode(k), m, mode);
+        assert_eq!(key(Named::Enter, Modifiers::CTRL), BindingAction::Char('\x0d'));
+        assert_eq!(key(Named::Enter, Modifiers::ALT), BindingAction::Esc("\x1b\x0d".into()));
+        assert_eq!(layout.get_action(InputKind::Char("u".into()), Modifiers::CTRL, mode), BindingAction::Char('\x15'));
     }
 }
