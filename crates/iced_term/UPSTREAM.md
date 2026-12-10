@@ -52,3 +52,12 @@ aqui, com o motivo, para dar para comparar com o upstream ou mandar a ele quando
   abrir. Agora o canal é `unbounded_channel`, e o `send` nunca espera. Durante o `preamble`, o `EventProxy` descarta
   os `PtyWrite`: as perguntas que estão nele (DA, posição do cursor) foram feitas há muito tempo, e a resposta
   chegaria ao programa como se fosse digitada.
+- **Teclas modificadas e o protocolo de teclado do kitty** (2026-12-10): no upstream, uma tecla com nome só sai se
+  houver uma ligação exata para os modificadores dela, e não havia para `Ctrl+Enter` nem `Alt+Enter`: a tecla
+  sumia. E o `term::Config` deixava o `kitty_keyboard` desligado, então o terminal não respondia ao `CSI ? u` nem
+  guardava as flags de `CSI > flags u`, e um programa que pede o protocolo (Claude Code, Codex) não tinha como
+  distinguir `Ctrl+Enter` ou `Shift+Enter` de `Enter`. Agora o `kitty_keyboard` vem ligado e, com a flag
+  "disambiguate" ativa, `bindings::kitty_key` manda `CSI <código>;<mods> u` para Esc e para Enter, Tab e Backspace
+  com modificador (Esc sozinho: `CSI 27 u`); o resto segue nos bytes de antes. Sem o protocolo, `Ctrl+Enter` manda
+  CR, como o Enter (como no xterm), e `Alt+Enter`, ESC CR. De quebra, `Ctrl+U` mandava `0x51` (um "Q") em vez de
+  `0x15`.

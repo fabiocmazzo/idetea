@@ -179,6 +179,9 @@ impl Backend {
 
         let config = term::Config {
             scrolling_history,
+            // Answer `CSI ? u` and keep the flags a program pushes, so it can tell Ctrl+Enter from Enter
+            // (see `bindings::kitty_key`).
+            kitty_keyboard: true,
             ..term::Config::default()
         };
         #[cfg_attr(not(unix), allow(unused_mut))]

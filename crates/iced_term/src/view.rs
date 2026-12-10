@@ -433,6 +433,13 @@ impl<'a> TerminalView<'a> {
                     }
                 },
                 Key::Named(code) => {
+                    if let Some(seq) = crate::bindings::kitty_key(
+                        *code,
+                        *modifiers,
+                        last_content.terminal_mode,
+                    ) {
+                        return Some(Command::Write(seq));
+                    }
                     binding_action = self.term.bindings.get_action(
                         InputKind::KeyCode(*code),
                         *modifiers,
