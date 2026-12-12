@@ -32,12 +32,14 @@ pub enum Choice {
     AskBranch(Launcher),
     /// Numa worktree com este branch.
     Worktree(Launcher, String),
+    /// Na pasta do projeto, no outro lugar (RFC 0024): no editor se `[agents] open_in` é o painel, e vice-versa.
+    Elsewhere(Launcher),
 }
 
 impl Choice {
     pub fn launcher(&self) -> &Launcher {
         match self {
-            Choice::Here(l) | Choice::AskBranch(l) | Choice::Worktree(l, _) => l,
+            Choice::Here(l) | Choice::AskBranch(l) | Choice::Worktree(l, _) | Choice::Elsewhere(l) => l,
         }
     }
 }

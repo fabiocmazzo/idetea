@@ -113,6 +113,12 @@ Die vollständige Liste, für die technische Leserschaft. Die Kurzfassung steht 
 - Einen Agenten oder eine Aufgabe zu schließen, die noch läuft, fragt vorher nach.
 - Zwei Terminals nebeneinander (`Ctrl+Shift+5` oder die Teilen-Schaltfläche); ein Klick oder Tippen in einem gibt
   ihm den Fokus.
+- Ein Terminal kann in einen Editor-Tab wandern, neben den Code und in voller Höhe (*Terminal: in den Editor
+  verschieben* oder die ↗-Schaltfläche in der Panel-Leiste): dasselbe Programm, mit dem Statuspunkt im Tab. Er nimmt
+  am geteilten Editor und an `Ctrl+PgUp/PgDn` teil; sein Tab-Menü hat *Ins Panel verschieben* und *Umbenennen*. Den
+  Tab zu schließen beendet das Terminal (ein laufender Agent fragt vorher). Der Starter listet jeden Agenten auch „im
+  Editor“; `[agents] open_in = "editor"` macht das zum Standard. Beim erneuten Öffnen kommen die Terminals dorthin
+  zurück, wo sie waren.
 - Suche im Terminal (die Lupe oder *Terminal: suchen*): einfacher Text, der neueste Treffer zuerst.
 - `[terminal] scrollback` legt fest, wie viele Zeilen jede Registerkarte behält (standardmäßig 10000).
 - `Strg+Klick` (`Cmd+Klick` auf macOS) folgt dem, was das Terminal zeigt. Ein Dateipfad (`src/main.rs:42:5`, `-->`

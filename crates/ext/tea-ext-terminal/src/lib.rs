@@ -156,6 +156,8 @@ pub enum Message {
     FindToggle,
     /// Divide o painel (ou volta a um lado só).
     SplitToggle,
+    /// Leva o terminal da tela para uma aba do editor.
+    ToEditor,
     /// Retoma todos os agentes da sessão anterior.
     ResumeAll,
     /// Não retoma nenhum (esquece a lista).
@@ -394,6 +396,12 @@ pub struct TerminalExtension {
     find_missing: bool,
     /// Painel dividido (RFC 0024, M1.3): o terminal do lado sem foco. O lado com foco é o `shown`.
     split: Option<Split>,
+    /// Terminais numa aba da área do editor (RFC 0024), pelo id, com a última aba mandada ao núcleo (para só
+    /// mandar de novo quando o título ou o estado mudam). O painel não os mostra.
+    docked: BTreeMap<u64, tea_core::EditorTab>,
+    /// As abas do editor destes terminais que estão na tela, e a que tem o foco (o núcleo avisa).
+    editor_shown: Vec<u64>,
+    editor_active: Option<u64>,
 }
 
 /// O outro lado do painel dividido.
@@ -440,10 +448,11 @@ fn terminal_config(root: &Path) -> tea_core::config::TerminalConfig {
     tea_core::config::Config::load(global.as_deref(), Some(&project)).terminal
 }
 
-/// Nos testes, o padrão (o config de quem roda os testes não entra).
+/// Nos testes, o padrão (o config de quem roda os testes não entra), sem o `pty-host`: os shells dos testes iriam
+/// para o host de verdade de quem roda os testes, e os que o teste não fecha ficariam lá.
 #[cfg(test)]
 fn terminal_config(_root: &Path) -> tea_core::config::TerminalConfig {
-    tea_core::config::TerminalConfig::default()
+    tea_core::config::TerminalConfig { persist: false, ..tea_core::config::TerminalConfig::default() }
 }
 
 /// Os lançadores do config do usuário (`[agents.launchers]`), para o `resume` de cada um.
@@ -501,6 +510,9 @@ impl Default for TerminalExtension {
             hooks: BTreeMap::new(),
             orphans: Vec::new(),
             split: None,
+            docked: BTreeMap::new(),
+            editor_shown: Vec::new(),
+            editor_active: None,
         }
     }
 }
@@ -769,8 +781,8 @@ impl TerminalExtension {
     /// Abre um agente escolhido pela pessoa no "Agentes: iniciar…" (RFC 0016): uma aba de agente sem pedido por
     /// trás (ninguém precisa confirmar, foi a própria pessoa). Com worktree, roda na cópia do repositório, e a
     /// worktree sai ao fechar a aba, se estiver limpa.
-    fn launch_agent(&mut self, title: &str, command: &str, branch: Option<&str>, ctx: &mut Context) -> Task<Message> {
-        self.launch_agent_with(title, command, branch, None, ctx)
+    fn launch_agent(&mut self, title: &str, command: &str, branch: Option<&str>, in_editor: bool, ctx: &mut Context) -> Task<Message> {
+        self.launch_agent_with(title, command, branch, None, in_editor, ctx)
     }
 
     /// Como [`Self::launch_agent`], com a mensagem inicial (RFC 0030). O comando guardado na aba (o que a retomada
@@ -782,6 +794,7 @@ impl TerminalExtension {
         command: &str,
         branch: Option<&str>,
         intro: Option<&tea_core::Intro>,
+        in_editor: bool,
         ctx: &mut Context,
     ) -> Task<Message> {
         let by_argument = intro.and_then(|i| tea_core::coding_agents::with_message(command, &i.text, i.prompt.as_deref()));
@@ -855,7 +868,13 @@ impl TerminalExtension {
                     }
                     None => Task::none(),
                 };
+                let id = agent.term.id;
                 self.agents.push(agent);
+                // No editor (RFC 0024): o painel fica como estava.
+                if in_editor {
+                    self.dock(id, true, ctx);
+                    return Task::batch([tick, poll]);
+                }
                 self.shown = Shown::Agent(self.agents.len() - 1);
                 ctx.show_panel(PANEL);
                 Task::batch([self.focus_current(), tick, poll])
@@ -871,10 +890,12 @@ impl TerminalExtension {
     /// `Ctrl+L`: cola na aba de agente que está na tela, senão na usada por último. Sem nenhuma, abre o lançador e
     /// o texto espera a aba que ele abrir.
     fn send_to_agent(&mut self, text: &str, ctx: &mut Context) -> Task<Message> {
-        let on_screen = match self.shown {
+        // Na tela: o agente numa aba do editor à vista (ao lado do código), senão o do painel.
+        let in_editor = self.agents.iter().position(|a| a.takes_context() && self.docked.contains_key(&a.term.id) && self.editor_shown.contains(&a.term.id));
+        let on_screen = in_editor.or(match self.shown {
             Shown::Agent(i) => self.agents.get(i).filter(|a| a.takes_context()).map(|_| i),
             _ => None,
-        };
+        });
         let target = on_screen.or_else(|| {
             self.agents.iter().enumerate().filter(|(_, a)| a.takes_context()).max_by_key(|(_, a)| a.used).map(|(i, _)| i)
         });
@@ -892,6 +913,10 @@ impl TerminalExtension {
         }
         self.clock += 1;
         agent.used = self.clock;
+        let id = agent.term.id;
+        if self.docked.contains_key(&id) {
+            return self.show_in_editor(id, ctx);
+        }
         self.shown = Shown::Agent(i);
         ctx.show_panel(PANEL);
         self.focus_current()
@@ -953,6 +978,7 @@ impl TerminalExtension {
             _ if self.task.is_some() => Shown::Task,
             _ => Shown::Shell(0),
         };
+        self.reselect();
         if !self.showing() {
             ctx.hide_panel(PANEL);
             return Task::none();
@@ -961,8 +987,13 @@ impl TerminalExtension {
     }
 
     fn close_current(&mut self, ctx: &mut Context) -> Task<Message> {
-        // Soltar o terminal encerra o processo.
-        match self.shown {
+        self.remove_term(self.shown, ctx);
+        self.after_removal(ctx)
+    }
+
+    /// Tira o terminal da aba `shown`. Soltar o terminal encerra o processo.
+    fn remove_term(&mut self, shown: Shown, ctx: &mut Context) {
+        match shown {
             Shown::Task => {
                 if let Some(task) = self.task.take() {
                     forget_host(task.host);
@@ -982,7 +1013,136 @@ impl TerminalExtension {
             }
             Shown::Shell(_) | Shown::Agent(_) | Shown::Request => {}
         }
-        self.after_removal(ctx)
+    }
+
+    /// Fecha o terminal `id` (o usuário já confirmou). Um do editor sai sem mexer no que o painel mostra.
+    fn close_id(&mut self, id: u64, ctx: &mut Context) -> Task<Message> {
+        let Some((shown, _)) = self.all_tabs().into_iter().find(|(_, t)| *t == id) else { return Task::none() };
+        if !self.docked.contains_key(&id) {
+            self.shown = shown;
+            return self.close_current(ctx);
+        }
+        let current = self.current().map(|t| t.id);
+        self.remove_term(shown, ctx);
+        self.left_editor(id, ctx);
+        // O painel continua no mesmo terminal, que pode ter mudado de posição.
+        match current.and_then(|c| self.all_tabs().into_iter().find(|(_, t)| *t == c)) {
+            Some((s, _)) => self.shown = s,
+            None => self.reselect(),
+        }
+        Task::none()
+    }
+
+    /// Fechar o terminal `id`: um agente ou uma tarefa que ainda não terminou pergunta antes. Um shell fecha direto
+    /// (a IDE não sabe se há um comando rodando dentro dele).
+    fn close_id_asking(&mut self, id: u64, ctx: &mut Context) -> Task<Message> {
+        let Some((shown, _)) = self.all_tabs().into_iter().find(|(_, t)| *t == id) else { return Task::none() };
+        let running = match shown {
+            Shown::Task => self.task.as_ref().is_some_and(|t| !t.reported),
+            Shown::Agent(i) => self.agents.get(i).is_some_and(|a| !a.ended),
+            _ => false,
+        };
+        if !running {
+            return self.close_id(id, ctx);
+        }
+        let label = self.tab_label(shown, id);
+        ctx.show_dialog(
+            tea_core::Dialog::new(fl!("terminal-close-running-title"), fl!("terminal-close-running", name = label))
+                .button(fl!("terminal-close-running-yes"), tea_core::ButtonKind::Danger, Message::CloseId(id))
+                .cancel(fl!("terminal-close-running-no")),
+        );
+        Task::none()
+    }
+
+    /// O terminal `id` saiu do editor (fechado, ou o processo acabou): a aba dele sai junto.
+    fn left_editor(&mut self, id: u64, ctx: &mut Context) {
+        if self.docked.remove(&id).is_some() {
+            ctx.close_editor_tab(id);
+        }
+    }
+
+    /// O painel não mostra um terminal que está no editor: escolhe outra aba do painel (o pedido esperando, senão a
+    /// última), ou nenhuma.
+    fn reselect(&mut self) {
+        if self.current().is_some_and(|t| !self.docked.contains_key(&t.id)) {
+            return;
+        }
+        self.shown = if !self.pending.is_empty() {
+            Shown::Request
+        } else if let Some((shown, _)) = self.tabs().last() {
+            *shown
+        } else {
+            // Nenhuma: uma posição vazia (o próximo shell aberto cai nela, e `start` escolhe de qualquer jeito).
+            Shown::Shell(self.shells.len())
+        };
+    }
+
+    /// A aba do editor do terminal `id`: o nome, o ponto do estado e o menu.
+    fn editor_tab_for(&self, id: u64, focus: bool) -> Option<tea_core::EditorTab> {
+        let (shown, _) = self.all_tabs().into_iter().find(|(_, t)| *t == id)?;
+        let state = match self.state_of(id, Instant::now()) {
+            activity::State::Running | activity::State::Unseen if self.editor_shown.contains(&id) => activity::State::Idle,
+            s => s,
+        };
+        let dot = (state != activity::State::Idle).then(|| state_color(&self.theme, state));
+        let mut tip: Vec<String> = Vec::new();
+        let what = Self::state_text(state);
+        if !what.is_empty() {
+            tip.push(what);
+        }
+        if let Some(title) = self.activity.get(&id).and_then(activity::Activity::title) {
+            tip.push(title.to_string());
+        }
+        Some(tea_core::EditorTab {
+            key: id,
+            title: self.tab_label(shown, id),
+            icon: Icon::Terminal,
+            dot,
+            tip: tip.join(" · "),
+            menu: vec![
+                (fl!("terminal-menu-to-panel"), "terminal.to_panel".into()),
+                (fl!("terminal-menu-rename"), "terminal.rename_editor".into()),
+            ],
+            focus,
+        })
+    }
+
+    /// Leva o terminal `id` do painel para uma aba do editor. Sem mais nada no painel, ele se esconde.
+    fn dock(&mut self, id: u64, focus: bool, ctx: &mut Context) {
+        let Some(tab) = self.editor_tab_for(id, focus) else { return };
+        self.docked.insert(id, tea_core::EditorTab { focus: false, ..tab.clone() });
+        ctx.editor_tab(tab);
+        if self.split.is_some_and(|s| s.other == id) {
+            self.split = None;
+        }
+        self.reselect();
+        if !self.showing() {
+            ctx.hide_panel(PANEL);
+        }
+    }
+
+    /// Devolve o terminal `id` do editor ao painel, na tela e com o teclado.
+    fn undock(&mut self, id: u64, ctx: &mut Context) -> Task<Message> {
+        self.left_editor(id, ctx);
+        let Some((shown, _)) = self.tabs().into_iter().find(|(_, t)| *t == id) else { return Task::none() };
+        self.shown = shown;
+        ctx.show_panel(PANEL);
+        self.focus_current()
+    }
+
+    /// Traz a aba do editor do terminal `id` para a frente, com o teclado.
+    fn show_in_editor(&mut self, id: u64, ctx: &mut Context) -> Task<Message> {
+        if let Some(tab) = self.editor_tab_for(id, true) {
+            ctx.editor_tab(tab);
+        }
+        if let Some(i) = self.agents.iter().position(|a| a.term.id == id) {
+            self.clock += 1;
+            self.agents[i].used = self.clock;
+        }
+        match self.all_terms().find(|t| t.id == id) {
+            Some(t) => TerminalView::focus(t.widget_id().clone()),
+            None => Task::none(),
+        }
     }
 
     /// A aba saiu: o worktree dela sai junto, se estiver limpo (o branch fica). Com algo por commitar, avisa.
@@ -1327,8 +1487,14 @@ impl TerminalExtension {
         Ok(term)
     }
 
-    /// As abas de terminal, na ordem da barra, com o id do terminal de cada uma.
+    /// As abas de terminal do painel, na ordem da barra, com o id do terminal de cada uma. As que estão no editor
+    /// ficam de fora.
     fn tabs(&self) -> Vec<(Shown, u64)> {
+        self.all_tabs().into_iter().filter(|(_, id)| !self.docked.contains_key(id)).collect()
+    }
+
+    /// Todas as abas, as do editor também.
+    fn all_tabs(&self) -> Vec<(Shown, u64)> {
         let shells = self.shells.iter().enumerate().map(|(i, s)| (Shown::Shell(i), s.term.id));
         let task = self.task.iter().map(|t| (Shown::Task, t.term.id));
         let agents = self.agents.iter().enumerate().map(|(i, a)| (Shown::Agent(i), a.term.id));
@@ -1370,6 +1536,9 @@ impl TerminalExtension {
 
     /// Mostra a aba do terminal `id` (se ainda existe) e abre o painel.
     fn show_id(&mut self, id: u64, ctx: &mut Context) -> Task<Message> {
+        if self.docked.contains_key(&id) {
+            return self.show_in_editor(id, ctx);
+        }
         let Some((shown, _)) = self.tabs().into_iter().find(|(_, t)| *t == id) else { return Task::none() };
         if self.split.is_some_and(|sp| sp.other == id) {
             self.focus_side(id);
@@ -1401,7 +1570,7 @@ impl TerminalExtension {
 
     /// A próxima aba (depois da atual, dando a volta) que pede atenção.
     fn next_attention(&mut self, ctx: &mut Context) -> Task<Message> {
-        let tabs = self.tabs();
+        let tabs = self.all_tabs();
         let now = Instant::now();
         let at = tabs.iter().position(|(s, _)| *s == self.shown).map_or(0, |i| i + 1);
         let found = (0..tabs.len())
@@ -1420,7 +1589,7 @@ impl TerminalExtension {
     fn pick_tab(&self, ctx: &mut Context) {
         let now = Instant::now();
         let mut pick = tea_core::pick::Pick::new(fl!("terminal-goto-placeholder"));
-        for (shown, id) in self.tabs() {
+        for (shown, id) in self.all_tabs() {
             let detail = Self::state_text(self.state_of(id, now));
             pick = pick.item(Some(Icon::Terminal), self.tab_label(shown, id), detail, Message::ShowId(id));
         }
@@ -1439,19 +1608,10 @@ impl TerminalExtension {
     /// Fechar a aba na tela mata o que roda nela: um agente ou uma tarefa que ainda não terminou pergunta antes.
     /// Um shell fecha direto, como sempre (a IDE não sabe se há um comando rodando dentro dele).
     fn close_asking(&mut self, ctx: &mut Context) -> Task<Message> {
-        let running = match self.shown {
-            Shown::Task => self.task.as_ref().filter(|t| !t.reported).map(|t| t.term.id),
-            Shown::Agent(i) => self.agents.get(i).filter(|a| !a.ended).map(|a| a.term.id),
-            _ => None,
-        };
-        let Some(id) = running else { return self.close_current(ctx) };
-        let label = self.tab_label(self.shown, id);
-        ctx.show_dialog(
-            tea_core::Dialog::new(fl!("terminal-close-running-title"), fl!("terminal-close-running", name = label))
-                .button(fl!("terminal-close-running-yes"), tea_core::ButtonKind::Danger, Message::CloseId(id))
-                .cancel(fl!("terminal-close-running-no")),
-        );
-        Task::none()
+        match self.current().map(|t| t.id) {
+            Some(id) => self.close_id_asking(id, ctx),
+            None => self.close_current(ctx),
+        }
     }
 
     /// As abas que valem a pena reabrir: os shells e os agentes do lançador ainda vivos; com `persist`, também a
@@ -1468,6 +1628,7 @@ impl TerminalExtension {
             beside: beside(s.term.id),
             host: s.host,
             hook: hook(s.host, s.term.id),
+            editor: self.docked.contains_key(&s.term.id),
             ..saved::Tab::default()
         });
         let agents = self.agents.iter().filter(|a| a.launched && !a.ended).map(|a| saved::Tab {
@@ -1482,6 +1643,7 @@ impl TerminalExtension {
             host: a.host,
             hook: hook(a.host, a.term.id),
             status: a.host.and(self.exit_watch.iter().find(|(id, _)| *id == a.term.id).map(|(_, p)| p.clone())),
+            editor: self.docked.contains_key(&a.term.id),
             ..saved::Tab::default()
         });
         let task = self.task.iter().filter(|t| t.host.is_some() && !t.reported).map(|t| saved::Tab {
@@ -1493,6 +1655,7 @@ impl TerminalExtension {
             host: t.host,
             hook: hook(t.host, t.term.id),
             status: Some(t.status_path.clone()),
+            editor: self.docked.contains_key(&t.term.id),
             ..saved::Tab::default()
         });
         let requests = self.requests_to_keep().map(|a| saved::Tab {
@@ -1505,6 +1668,7 @@ impl TerminalExtension {
             host: a.host,
             hook: hook(a.host, a.term.id),
             request: Some(a.name.clone()),
+            editor: self.docked.contains_key(&a.term.id),
             ..saved::Tab::default()
         });
         let tabs = shells.chain(agents).chain(task).chain(requests).chain(self.to_resume.iter().cloned()).collect();
@@ -1563,8 +1727,10 @@ impl TerminalExtension {
         let mut beside = None;
         let mut polls = Vec::new();
         let mut requests = None;
+        let mut to_dock = Vec::new();
         for tab in saved.tabs {
             let (name, hook, is_active, side, host_id) = (tab.name.clone(), tab.hook.clone(), tab.active, tab.beside, tab.host);
+            let in_editor = tab.editor;
             let shown = match tab.kind {
                 saved::Kind::Shell => {
                     self.next_preamble = tab.text.unwrap_or_default();
@@ -1632,6 +1798,10 @@ impl TerminalExtension {
             {
                 self.hooks.insert(id, hook);
             }
+            if in_editor {
+                to_dock.push(id);
+                continue;
+            }
             if is_active {
                 active = Some(shown);
             }
@@ -1647,6 +1817,10 @@ impl TerminalExtension {
             self.shown = Shown::Task;
         }
         self.split = beside.filter(|s| self.current().is_some_and(|t| t.id != s.other));
+        // Os do editor voltam para lá, sem tirar o foco do que estiver aberto.
+        for id in to_dock {
+            self.dock(id, false, ctx);
+        }
         self.find_orphans();
         self.warn_other_hosts(ctx);
         if self.to_resume.is_empty() {
@@ -1822,7 +1996,7 @@ impl TerminalExtension {
         if resume.is_none() {
             self.next_preamble = tab.text.clone().unwrap_or_default();
         }
-        let task = self.launch_agent(&tab.title, &command, tab.worktree.as_deref(), ctx);
+        let task = self.launch_agent(&tab.title, &command, tab.worktree.as_deref(), tab.editor, ctx);
         if self.agents.len() > before
             && let Some(agent) = self.agents.last_mut()
         {
@@ -1886,9 +2060,23 @@ impl TerminalExtension {
 
     /// Depois de cada mensagem: a aba na tela foi vista, os terminais que saíram deixam de ter estado, e o
     /// "rodando" ganha uma revisão se ainda houver algum.
-    fn after_update(&mut self) -> Task<Message> {
+    fn after_update(&mut self, ctx: &mut Context) -> Task<Message> {
+        // Terminais do editor que saíram (o processo acabou, o pedido sumiu): a aba sai junto.
+        let gone: Vec<u64> = self.docked.keys().filter(|id| !self.all_terms().any(|t| t.id == **id)).copied().collect();
+        for id in gone {
+            self.left_editor(id, ctx);
+        }
+        self.reselect();
+        if self.split.is_some_and(|s| self.docked.contains_key(&s.other)) {
+            self.split = None;
+        }
         if let Some(id) = self.current().map(|t| t.id) {
             self.activity.entry(id).or_default().seen();
+        }
+        for id in &self.editor_shown {
+            if self.docked.contains_key(id) {
+                self.activity.entry(*id).or_default().seen();
+            }
         }
         // O outro lado sumiu, ou virou o mesmo terminal do lado com foco: um lado só.
         if let Some(split) = self.split {
@@ -1904,6 +2092,16 @@ impl TerminalExtension {
             self.activity.retain(|id, _| alive.contains(id));
             self.exit_watch.retain(|(id, _)| alive.contains(id));
             self.names.retain(|id, _| alive.contains(id));
+        }
+        // O nome ou o estado de uma aba do editor mudou: o núcleo redesenha a aba.
+        let ids: Vec<u64> = self.docked.keys().copied().collect();
+        for id in ids {
+            if let Some(tab) = self.editor_tab_for(id, false)
+                && self.docked.get(&id) != Some(&tab)
+            {
+                self.docked.insert(id, tab.clone());
+                ctx.editor_tab(tab);
+            }
         }
         self.save_tabs();
         let now = Instant::now();
@@ -2018,14 +2216,14 @@ impl TerminalExtension {
         if let CoreEvent::RunTask { name, command, cwd, done } = event {
             return self.run_task(name, command, cwd, done, ctx);
         }
-        if let CoreEvent::LaunchAgent { title, command, worktree, intro } = event {
+        if let CoreEvent::LaunchAgent { title, command, worktree, intro, in_editor } = event {
             // O Claude Code abre numa conversa com id escolhido aqui: é ela que volta ao reabrir (RFC 0024, M2).
             let (command, session) = match tea_core::coding_agents::with_new_session(command) {
                 Some((with_id, id)) => (with_id, Some(id)),
                 None => (command.clone(), None),
             };
             let before = self.agents.len();
-            let task = self.launch_agent_with(title, &command, worktree.as_deref(), intro.as_ref(), ctx);
+            let task = self.launch_agent_with(title, &command, worktree.as_deref(), intro.as_ref(), *in_editor, ctx);
             if self.agents.len() > before
                 && let Some(agent) = self.agents.last_mut()
             {
@@ -2035,6 +2233,28 @@ impl TerminalExtension {
         }
         if let CoreEvent::SendToAgent { text } = event {
             return self.send_to_agent(text, ctx);
+        }
+        if let CoreEvent::EditorTabClose { key } = event {
+            return self.close_id_asking(*key, ctx);
+        }
+        if let CoreEvent::EditorTabs { shown, active } = event {
+            let newly: Vec<u64> = shown.iter().filter(|id| !self.editor_shown.contains(id)).copied().collect();
+            let focus = (*active != self.editor_active).then_some(*active).flatten();
+            self.editor_shown = shown.clone();
+            self.editor_active = *active;
+            // Volta à tela em outro lugar: o desenho guardado tem a posição antiga (ver `redraw_if_moved`).
+            if self.size.is_some() {
+                let font = self.font();
+                for id in newly {
+                    if let Some(term) = self.term_mut(id) {
+                        term.handle(iced_term::Command::ChangeFont(font.clone()));
+                    }
+                }
+            }
+            return match focus.and_then(|id| self.all_terms().find(|t| t.id == id)) {
+                Some(term) => TerminalView::focus(term.widget_id().clone()),
+                None => Task::none(),
+            };
         }
         if let CoreEvent::ConfigReloaded = event {
             let config = terminal_config(&self.root);
@@ -2111,6 +2331,30 @@ impl TerminalExtension {
                 }
                 Task::none()
             }
+            // Do menu da aba do editor: renomeia a aba com o foco no editor.
+            "terminal.rename_editor" => {
+                if let Some(id) = self.editor_active.filter(|id| self.docked.contains_key(id)) {
+                    self.ask_rename(id, ctx);
+                }
+                Task::none()
+            }
+            "terminal.to_editor" => match self.current().map(|t| t.id) {
+                Some(id) => {
+                    self.dock(id, true, ctx);
+                    Task::none()
+                }
+                None => {
+                    ctx.notify(fl!("terminal-nothing-to-move"));
+                    Task::none()
+                }
+            },
+            "terminal.to_panel" => match self.editor_active.filter(|id| self.docked.contains_key(id)) {
+                Some(id) => self.undock(id, ctx),
+                None => {
+                    ctx.notify(fl!("terminal-not-in-editor"));
+                    Task::none()
+                }
+            },
             "terminal.restart" => {
                 if !self.restart(ctx) {
                     return Task::none();
@@ -2157,6 +2401,11 @@ impl TerminalExtension {
             Message::CloseCurrent => return self.close_asking(ctx),
             Message::FindToggle => return self.find_toggle(),
             Message::SplitToggle => return self.split_toggle(ctx),
+            Message::ToEditor => {
+                if let Some(id) = self.current().map(|t| t.id) {
+                    self.dock(id, true, ctx);
+                }
+            }
             Message::ResumeAll => {
                 let tabs = std::mem::take(&mut self.to_resume);
                 let tasks: Vec<_> = tabs.into_iter().map(|t| self.resume(t, ctx)).collect();
@@ -2203,12 +2452,7 @@ impl TerminalExtension {
                     self.names.insert(id, name.chars().take(40).collect());
                 }
             }
-            Message::CloseId(id) => {
-                if let Some((shown, _)) = self.tabs().into_iter().find(|(_, t)| *t == id) {
-                    self.shown = shown;
-                    return self.close_current(ctx);
-                }
-            }
+            Message::CloseId(id) => return self.close_id(id, ctx),
             Message::Requests(found) => return self.requests(found, ctx),
             Message::ShowAgent(i) => {
                 if let Some(id) = self.agents.get(i).map(|a| a.term.id) {
@@ -2302,6 +2546,11 @@ impl TerminalExtension {
                     let action = task.term.handle(iced_term::Command::ProxyToBackend(cmd));
                     if action == Action::Shutdown {
                         forget_host(self.task.take().and_then(|t| t.host));
+                        if self.docked.contains_key(&id) {
+                            self.left_editor(id, ctx);
+                            self.reselect();
+                            return Task::none();
+                        }
                         return self.after_removal(ctx);
                     }
                     self.follow_link(action, ctx);
@@ -2322,6 +2571,11 @@ impl TerminalExtension {
                         {
                             self.shown = Shown::Agent(s - 1);
                         }
+                        if self.docked.contains_key(&id) {
+                            self.left_editor(id, ctx);
+                            self.reselect();
+                            return Task::none();
+                        }
                         return self.after_removal(ctx);
                     }
                     self.follow_link(action, ctx);
@@ -2340,6 +2594,11 @@ impl TerminalExtension {
                         self.shown = Shown::Shell(s - 1);
                     }
                     ctx.notify(fl!("terminal-ended-n", number = number));
+                    if self.docked.contains_key(&id) {
+                        self.left_editor(id, ctx);
+                        self.reselect();
+                        return Task::none();
+                    }
                     return self.after_removal(ctx);
                 }
                 self.follow_link(action, ctx);
@@ -2400,6 +2659,8 @@ impl Extension for TerminalExtension {
         ctx.register_command("terminal.rename", fl!("cmd-terminal-rename"));
         ctx.register_command("terminal.find", fl!("cmd-terminal-find"));
         ctx.register_command("terminal.split", fl!("cmd-terminal-split"));
+        ctx.register_command("terminal.to_editor", fl!("cmd-terminal-to-editor"));
+        ctx.register_command("terminal.to_panel", fl!("cmd-terminal-to-panel"));
         ctx.register_command("terminal.resume", fl!("cmd-terminal-resume"));
         ctx.register_command("terminal.orphans", fl!("cmd-terminal-orphans"));
         restored
@@ -2409,21 +2670,21 @@ impl Extension for TerminalExtension {
         let before = self.layout();
         let task = self.on_event_inner(event, ctx);
         self.redraw_if_moved(before);
-        Task::batch([task, self.after_update()])
+        Task::batch([task, self.after_update(ctx)])
     }
 
     fn on_command(&mut self, command: &str, ctx: &mut Context) -> Task<Message> {
         let before = self.layout();
         let task = self.on_command_inner(command, ctx);
         self.redraw_if_moved(before);
-        Task::batch([task, self.after_update()])
+        Task::batch([task, self.after_update(ctx)])
     }
 
     fn update(&mut self, message: Message, ctx: &mut Context) -> Task<Message> {
         let before = self.layout();
         let task = self.update_inner(message, ctx);
         self.redraw_if_moved(before);
-        Task::batch([task, self.after_update()])
+        Task::batch([task, self.after_update(ctx)])
     }
 
     fn view(&self, _panel: PanelId) -> Element<'_, Message> {
@@ -2519,6 +2780,9 @@ impl Extension for TerminalExtension {
             bar = bar.push(icons::toggle_button(Icon::Search, fl!("cmd-terminal-find"), self.find.is_some(), Message::FindToggle));
         }
         bar = bar.push(icons::toggle_button(Icon::SplitHorizontal, fl!("cmd-terminal-split"), self.split.is_some(), Message::SplitToggle));
+        if self.current().is_some() {
+            bar = bar.push(icons::icon_button(Icon::LinkExternal, fl!("terminal-to-editor-tip"), Some(Message::ToEditor)));
+        }
         bar = bar.push(icons::icon_button(Icon::Add, fl!("cmd-terminal-new"), Some(Message::Start)));
         // O pedido se recusa pelo botão dele, não pelo ×.
         if self.shown != Shown::Request {
@@ -2554,6 +2818,14 @@ impl Extension for TerminalExtension {
             Some(find) => column![bar, find, body].spacing(2).into(),
             None => column![bar, body].spacing(2).into(),
         }
+    }
+
+    fn tab_view(&self, key: u64) -> Option<Element<'_, Message>> {
+        if !self.docked.contains_key(&key) {
+            return None;
+        }
+        let term = self.all_terms().find(|t| t.id == key)?;
+        Some(keyed_column([(term.id, TerminalView::show(term).map(Message::Term))]).height(Fill).width(Fill).into())
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -2646,6 +2918,7 @@ fn palette_for(theme: &Theme) -> ColorPalette {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tea_core::Request;
 
     #[test]
     fn palette_follows_theme_background() {
@@ -2904,7 +3177,7 @@ mod tests {
         let intro = Some(tea_core::Intro { text: "Use o painel".into(), prompt: None });
         // Caminhos que não existem: nenhum agente de verdade sobe no teste.
         for command in ["/nao/existe/claude", "/nao/existe/aider"] {
-            let event = CoreEvent::LaunchAgent { title: command.into(), command: command.into(), worktree: None, intro: intro.clone() };
+            let event = CoreEvent::LaunchAgent { title: command.into(), command: command.into(), worktree: None, intro: intro.clone(), in_editor: false };
             let _ = ext.on_event(&event, &mut Context::new(&root, None));
         }
         let claude = &ext.agents[0];
@@ -3059,6 +3332,78 @@ mod tests {
         assert!(ext.split.is_some());
         let _ = ext.on_command("terminal.split", &mut Context::new(&root, None));
         assert_eq!(ext.split, None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// RFC 0024: o terminal vai para uma aba do editor (sai do painel, o painel mostra outro), o nome e o fim dele
+    /// chegam à aba, e ele volta ao painel pelo comando. Reabrindo, volta ao editor.
+    #[cfg(unix)]
+    #[test]
+    fn a_terminal_moves_to_the_editor_and_back() {
+        let root = std::env::temp_dir().join(format!("idetea-to-editor-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut ext = TerminalExtension::new();
+        let _ = ext.activate(&mut Context::new(&root, None));
+        assert!(ext.start(&mut Context::new(&root, None)));
+        assert!(ext.start(&mut Context::new(&root, None)));
+        let (first, second) = (ext.shells[0].term.id, ext.shells[1].term.id);
+        let editor_tab = |requests: &[Request], key: u64| {
+            requests.iter().find_map(|r| match r {
+                Request::EditorTab(t) if t.key == key => Some(t.clone()),
+                _ => None,
+            })
+        };
+        let closed = |requests: &[Request], key: u64| requests.iter().any(|r| matches!(r, Request::CloseEditorTab { key: k } if *k == key));
+
+        let mut ctx = Context::new(&root, None);
+        let _ = ext.on_command("terminal.to_editor", &mut ctx);
+        let tab = editor_tab(&ctx.into_requests(), second).expect("a aba do editor");
+        assert!(tab.focus && tab.icon == Icon::Terminal);
+        assert_eq!(ext.current().map(|t| t.id), Some(first), "o painel mostra o outro");
+        assert_eq!(ext.tabs().iter().map(|(_, id)| *id).collect::<Vec<_>>(), vec![first]);
+        assert!(ext.tab_view(second).is_some() && ext.tab_view(first).is_none());
+        assert_eq!(ext.snapshot().tabs.iter().map(|t| t.editor).collect::<Vec<_>>(), vec![false, true]);
+
+        // O núcleo diz que a aba está na tela, com o foco; renomear pelo menu dela muda o título da aba.
+        let _ = ext.on_event(&CoreEvent::EditorTabs { shown: vec![second], active: Some(second) }, &mut Context::new(&root, None));
+        let mut ctx = Context::new(&root, None);
+        let _ = ext.on_command("terminal.rename_editor", &mut ctx);
+        assert!(ctx.into_requests().iter().any(|r| matches!(r, Request::Pick(_))));
+        let mut ctx = Context::new(&root, None);
+        let _ = ext.update(Message::Rename(second, "agente".into()), &mut ctx);
+        assert_eq!(editor_tab(&ctx.into_requests(), second).map(|t| t.title), Some("agente".into()));
+
+        // De volta ao painel, na tela.
+        let mut ctx = Context::new(&root, None);
+        let _ = ext.on_command("terminal.to_panel", &mut ctx);
+        assert!(closed(&ctx.into_requests(), second));
+        assert_eq!(ext.current().map(|t| t.id), Some(second));
+        assert!(ext.docked.is_empty());
+
+        // Fechar a aba do editor encerra o terminal (um shell, sem perguntar); o painel continua no dele.
+        let _ = ext.on_command("terminal.to_editor", &mut Context::new(&root, None));
+        let mut ctx = Context::new(&root, None);
+        let _ = ext.on_event(&CoreEvent::EditorTabClose { key: second }, &mut ctx);
+        assert!(closed(&ctx.into_requests(), second));
+        assert_eq!(ext.shells.len(), 1);
+        assert_eq!(ext.current().map(|t| t.id), Some(first));
+
+        // O último terminal do painel vai para o editor: o painel se esconde.
+        let mut ctx = Context::new(&root, None);
+        let _ = ext.on_command("terminal.to_editor", &mut ctx);
+        let requests = ctx.into_requests();
+        assert!(requests.iter().any(|r| matches!(r, Request::PanelVisibility { visible: Some(false), .. })));
+        assert!(!ext.showing());
+
+        // Reabrindo: volta ao editor, sem pegar o foco.
+        let saved = ext.snapshot();
+        let mut again = TerminalExtension::new();
+        let _ = again.activate(&mut Context::new(&root, None));
+        let mut ctx = Context::new(&root, None);
+        let _ = again.restore(saved, &mut ctx);
+        let id = again.shells[0].term.id;
+        assert!(!editor_tab(&ctx.into_requests(), id).expect("volta ao editor").focus);
+        assert!(again.docked.contains_key(&id) && again.current().is_none());
         let _ = std::fs::remove_dir_all(&root);
     }
 
