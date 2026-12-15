@@ -2918,7 +2918,6 @@ fn palette_for(theme: &Theme) -> ColorPalette {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tea_core::Request;
 
     #[test]
     fn palette_follows_theme_background() {
@@ -3340,6 +3339,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_terminal_moves_to_the_editor_and_back() {
+        use tea_core::Request;
         let root = std::env::temp_dir().join(format!("idetea-to-editor-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let mut ext = TerminalExtension::new();
