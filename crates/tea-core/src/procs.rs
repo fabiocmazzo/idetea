@@ -414,12 +414,14 @@ mod tests {
     #[test]
     fn reads_the_initial_environment_and_signals() {
         let mut child = std::process::Command::new("sleep").arg("30").env("TEA_PROCS_TEST", "sim").spawn().expect("sleep");
-        // Logo depois do spawn o ambiente pode ainda vir vazio (`None`): o `execve` libera quem esperava o `vfork`
-        // antes de copiar o ambiente para o processo novo. Com a máquina ocupada (todos os testes juntos), demora.
+        // Logo depois do spawn o ambiente pode vir vazio (`None`) ou ainda ser o do pai, sem a variável: entre o
+        // fork e o fim do `execve` o filho usa a memória do pai. Com a máquina ocupada (todos os testes juntos, o CI
+        // em ARM), demora.
+        let want = Some(Some("sim".to_string()));
         let mut value = None;
         for _ in 0..500 {
             value = env_var(child.id(), "TEA_PROCS_TEST");
-            if value.is_some() {
+            if value == want {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -427,7 +429,7 @@ mod tests {
         let other = env_var(child.id(), "TEA_PROCS_NOPE");
         assert!(signal(child.id(), false), "SIGTERM");
         let status = child.wait().expect("wait");
-        assert_eq!(value, Some(Some("sim".to_string())));
+        assert_eq!(value, want);
         assert_eq!(other, Some(None));
         assert!(!status.success());
     }

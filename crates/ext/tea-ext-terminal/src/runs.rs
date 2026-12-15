@@ -226,6 +226,9 @@ fn walk_within(
     }
 }
 
+/// Antes disto de vida, o ambiente lido de um processo não vai para o cache (ver [`Sampler::sample`]).
+const ENV_SETTLED: Duration = Duration::from_secs(3);
+
 /// Lê o sistema e guarda o que precisa entre as leituras.
 #[derive(Default)]
 pub struct Sampler {
@@ -246,6 +249,7 @@ impl Sampler {
             let secs = at.duration_since(*when).as_secs_f32();
             (secs > 0.0).then(|| p.cpu.saturating_sub(*before).as_secs_f32() / secs * 100.0)
         };
+        let now = SystemTime::now();
         let hooks = &mut self.hooks;
         let mut hook = |p: &Proc| -> Option<String> {
             if let Some(known) = hooks.get(&(p.pid, p.started)) {
@@ -253,12 +257,16 @@ impl Sampler {
             }
             // `None` de `env_var`: ainda não deu para ler; tenta na próxima.
             let read = procs::env_var(p.pid, crate::tab_hooks::ENV)?;
-            hooks.insert((p.pid, p.started), read.clone());
+            // Um processo que acabou de nascer pode ainda mostrar o ambiente do pai (antes do `execve` terminar):
+            // só guarda depois de uns segundos de vida.
+            if now.duration_since(p.started).unwrap_or_default() >= ENV_SETTLED {
+                hooks.insert((p.pid, p.started), read.clone());
+            }
             read
         };
         let mut no_hook = |_: &Proc| None;
         let hook: &mut dyn FnMut(&Proc) -> Option<String> = if detail { &mut hook } else { &mut no_hook };
-        let mut snap = build(roots, ide, &list, Extra { now: SystemTime::now(), cpu: &cpu, hook, ports: &ports });
+        let mut snap = build(roots, ide, &list, Extra { now, cpu: &cpu, hook, ports: &ports });
         snap.detail = detail;
         let alive: HashSet<(u32, SystemTime)> = list.iter().map(|p| (p.pid, p.started)).collect();
         self.hooks.retain(|k, _| alive.contains(k));
