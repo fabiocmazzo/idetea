@@ -128,6 +128,9 @@ allow = []
 # Na primeira vez de cada agente em cada projeto, o lançador manda uma mensagem curta para ele começar pelo painel
 # Interfaces (RFC 0030). Troque o texto aqui; "" não manda nada.
 # first_message = "…"
+# Onde o lançador abre os agentes: "panel" (o painel do terminal) ou "editor" (uma aba ao lado do código). A lista
+# do lançador também tem a outra opção para cada agente.
+# open_in = "editor"
 
 [agents.launchers]
 # "Claude (Opus)" = "claude --model opus"
@@ -379,6 +382,17 @@ pub struct AgentsConfig {
     /// A mensagem inicial (RFC 0030), na primeira vez de cada agente em cada projeto. `None`: o texto padrão, no
     /// idioma da IDE; vazio: não manda.
     pub first_message: Option<String>,
+    /// Onde o lançador abre os agentes (RFC 0024): no painel do terminal ou numa aba do editor.
+    pub open_in: OpenIn,
+}
+
+/// Onde um agente do lançador abre (`[agents] open_in`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OpenIn {
+    #[default]
+    Panel,
+    Editor,
 }
 
 /// Um lançador de `[agents.launchers]`: só o comando (`"Aider" = "aider"`) ou uma tabela
@@ -780,6 +794,9 @@ mod tests {
         assert!(c.agents.allow.is_empty());
         assert!(layers(&[DEFAULT_CONFIG]).agents.allow.is_empty());
         assert!(!layers(&["[agents]\nallows = []"]).errors.is_empty(), "campo desconhecido avisa");
+        assert_eq!(layers(&[DEFAULT_CONFIG]).agents.open_in, OpenIn::Panel);
+        assert_eq!(layers(&["[agents]\nopen_in = \"editor\""]).agents.open_in, OpenIn::Editor);
+        assert!(!layers(&["[agents]\nopen_in = \"tab\""]).errors.is_empty(), "lugar desconhecido avisa");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

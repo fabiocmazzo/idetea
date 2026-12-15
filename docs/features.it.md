@@ -112,6 +112,12 @@ L'elenco completo, per chi vuole il dettaglio tecnico. Per la versione breve, ve
 - Chiudere un agente o un'attività ancora in esecuzione chiede prima.
 - Due terminali affiancati (`Ctrl+Shift+5` o il pulsante di divisione); un clic o la digitazione in uno gli dà il
   focus.
+- Un terminale può passare in una scheda dell'editor, accanto al codice e a tutta altezza (*Terminale: sposta
+  nell'editor*, o il pulsante ↗ nella barra del pannello): lo stesso programma, con il punto di stato sulla scheda.
+  Partecipa all'editor diviso e a `Ctrl+PgUp/PgDn`; il menu della scheda ha *Sposta nel pannello* e *Rinomina*.
+  Chiudere la scheda termina il terminale (un agente in esecuzione chiede prima). Il launcher elenca ogni agente
+  anche "nell'editor"; `[agents] open_in = "editor"` lo rende la scelta predefinita. Alla riapertura dell'IDE i
+  terminali tornano dov'erano.
 - Ricerca nel terminale (la lente, o *Terminale: cerca*): testo semplice, il risultato più recente per primo.
 - `[terminal] scrollback` stabilisce quante righe tiene ogni scheda (10000 per impostazione predefinita).
 - `Ctrl+clic` (`Cmd+clic` su macOS) segue ciò che mostra il terminale. Un percorso di file (`src/main.rs:42:5`, il

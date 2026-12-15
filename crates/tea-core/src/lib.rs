@@ -117,8 +117,9 @@ pub enum CoreEvent {
     /// Abrir um agente numa aba de terminal, pelo "Agentes: iniciar…" (RFC 0016; quem cuida é a extensão do
     /// terminal). `title` é o nome da aba. Com `worktree`, roda numa cópia do repositório com esse branch, como os
     /// terminais pedidos por agentes; o worktree sai ao fechar a aba, se não tiver nada por commitar.
-    /// `intro`: a mensagem inicial (RFC 0030), na primeira vez deste agente neste projeto.
-    LaunchAgent { title: String, command: String, worktree: Option<String>, intro: Option<Intro> },
+    /// `intro`: a mensagem inicial (RFC 0030), na primeira vez deste agente neste projeto. `in_editor`: a aba abre
+    /// na área do editor, não no painel (RFC 0024).
+    LaunchAgent { title: String, command: String, worktree: Option<String>, intro: Option<Intro>, in_editor: bool },
     /// Colar texto na aba de agente (`Ctrl+L`, RFC 0016): a que está na tela, senão a mais recente. Sem nenhuma,
     /// a extensão do terminal abre o lançador e cola na aba que ele abrir.
     SendToAgent { text: String },
@@ -126,6 +127,13 @@ pub enum CoreEvent {
     SearchIn(PathBuf),
     /// Mostra este caminho (arquivo ou pasta do projeto) na árvore, expandindo até ele. Quem mostra é a árvore.
     RevealInTree(PathBuf),
+    /// O usuário pediu para fechar a aba do editor `key` desta extensão (`×`, botão do meio, `Ctrl+W`), aberta com
+    /// [`Context::editor_tab`]. A aba só sai com [`Context::close_editor_tab`]: a extensão pode perguntar antes.
+    /// Só o dono recebe.
+    EditorTabClose { key: u64 },
+    /// As abas do editor desta extensão que estão na tela (as duas com o editor dividido) e a que tem o foco, se
+    /// for uma delas. Chega quando muda. Só o dono recebe.
+    EditorTabs { shown: Vec<u64>, active: Option<u64> },
 }
 
 /// O que uma lista de lugares ([`CoreEvent::Locations`]) mostra.
@@ -273,6 +281,27 @@ pub enum Request {
     DiffBase { path: PathBuf, bytes: Option<Arc<[u8]>> },
     /// Mostra uma lista para escolher na paleta (ver [`pick`]).
     Pick(pick::Pick),
+    /// Abre (ou atualiza) uma aba do editor desenhada pela extensão (ver [`Context::editor_tab`]).
+    EditorTab(EditorTab),
+    /// Tira a aba `key` desta extensão do editor.
+    CloseEditorTab { key: u64 },
+}
+
+/// Uma aba do editor que não é um arquivo: a extensão a desenha em [`Extension::tab_view`] (RFC 0024: o terminal na
+/// área do editor). A extensão escolhe `key`, único entre as abas dela.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditorTab {
+    pub key: u64,
+    pub title: String,
+    pub icon: icons::Icon,
+    /// Um ponto colorido antes do título (o estado de um terminal, por exemplo).
+    pub dot: Option<iced::Color>,
+    /// O que aparece na dica ao parar o mouse; vazio: nada.
+    pub tip: String,
+    /// Itens a mais no menu da aba: texto e o comando que roda.
+    pub menu: Vec<(String, String)>,
+    /// Mostrar a aba e dar o foco a ela (numa aba que já existe, só traz para a frente).
+    pub focus: bool,
 }
 
 /// Botão no canto da barra de abas, que aparece só quando o arquivo ativo é de certos tipos
@@ -515,6 +544,17 @@ impl<'a> Context<'a> {
         self.requests.push(Request::CopyText(text.into()));
     }
 
+    /// Abre uma aba no editor desenhada por esta extensão, ou atualiza a que já tem esta `key` (título, ponto,
+    /// menu). O conteúdo vem de [`Extension::tab_view`].
+    pub fn editor_tab(&mut self, tab: EditorTab) {
+        self.requests.push(Request::EditorTab(tab));
+    }
+
+    /// Tira do editor a aba `key` desta extensão.
+    pub fn close_editor_tab(&mut self, key: u64) {
+        self.requests.push(Request::CloseEditorTab { key });
+    }
+
     pub fn into_requests(self) -> Vec<Request> {
         self.requests
     }
@@ -545,6 +585,11 @@ pub trait Extension: 'static {
     fn update(&mut self, message: Self::Message, ctx: &mut Context) -> Task<Self::Message>;
 
     fn view(&self, panel: PanelId) -> Element<'_, Self::Message>;
+
+    /// O conteúdo da aba do editor `key`, aberta com [`Context::editor_tab`]. `None`: a aba não existe mais.
+    fn tab_view(&self, _key: u64) -> Option<Element<'_, Self::Message>> {
+        None
+    }
 
     /// Fontes de eventos contínuas (ex.: saída de um processo). Mensagens daqui
     /// não tiram o foco do editor, ao contrário das que vêm da interface.
@@ -586,6 +631,7 @@ pub trait AnyExtension {
     fn on_command(&mut self, command: &str, ctx: &mut Context) -> Task<ExtMessage>;
     fn update(&mut self, message: ExtMessage, ctx: &mut Context) -> Task<ExtMessage>;
     fn view(&self, panel: PanelId) -> Element<'_, ExtMessage>;
+    fn tab_view(&self, key: u64) -> Option<Element<'_, ExtMessage>>;
     fn subscription(&self) -> Subscription<ExtMessage>;
 }
 
@@ -616,6 +662,10 @@ impl<E: Extension> AnyExtension for E {
 
     fn view(&self, panel: PanelId) -> Element<'_, ExtMessage> {
         Extension::view(self, panel).map(ExtMessage::new)
+    }
+
+    fn tab_view(&self, key: u64) -> Option<Element<'_, ExtMessage>> {
+        Extension::tab_view(self, key).map(|e| e.map(ExtMessage::new))
     }
 
     fn subscription(&self) -> Subscription<ExtMessage> {

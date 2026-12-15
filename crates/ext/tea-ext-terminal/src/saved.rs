@@ -50,6 +50,9 @@ pub struct Tab {
     pub status: Option<PathBuf>,
     /// Pedido de um agente: o nome dele em `.idetea/agents/`.
     pub request: Option<String>,
+    /// Estava numa aba da área do editor (RFC 0024).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub editor: bool,
     /// O texto da aba na sessão anterior (`keep_scrollback`), já pronto para mostrar. Fica em arquivo à parte.
     #[serde(skip)]
     pub text: Option<Vec<u8>>,

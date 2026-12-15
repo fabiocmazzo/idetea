@@ -128,6 +128,21 @@ vista, pediu atenção, e o fim com o código (verde ou vermelho). Na aba que es
 
 Um agente que não usa os hooks do mascote pode gravar o mesmo arquivo (pelo temporário e `mv`), ou tocar o sino.
 
+## Na área do editor
+
+RFC 0024. Um terminal pode sair do painel e virar uma aba do editor, ao lado do código e com toda a altura: o lugar
+de um agente com quem se conversa por muito tempo. O processo é o mesmo; só muda onde aparece.
+
+- *Terminal: mover para o editor* (ou o botão ↗ na barra do painel) leva o terminal da tela; *Terminal: mover para o
+  painel*, ou o menu da aba, traz de volta. O menu da aba também renomeia.
+- A aba tem o ponto do estado (rodando, esperando você, terminou), entra no editor dividido e no `Ctrl+PgUp/PgDn`.
+- Fechar a aba encerra o terminal; um agente ou uma tarefa rodando pergunta antes. *Fechar outras/todas/salvas* não
+  mexem nas abas de terminal.
+- O lançador (`Ctrl+Shift+A`) mostra cada agente também "· no editor". Com `[agents] open_in = "editor"` no config do
+  usuário, o padrão vira o editor e a lista oferece "· no painel".
+- `Ctrl+L` cola primeiro no agente de uma aba do editor que está à vista (o código de um lado, o agente do outro).
+- Ao reabrir a IDE, cada terminal volta onde estava (`editor` no arquivo das abas).
+
 ## Ao reabrir a IDE
 
 RFC 0024, M2. As abas de terminal ficam em `$XDG_STATE_HOME/idetea/terminals/<pasta>-<hash>.toml`, gravado a cada

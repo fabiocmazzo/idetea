@@ -505,6 +505,8 @@ enum CoreMenu {
     OpenInFileManager(PathBuf),
     /// Editor dividido: mandar a aba para o outro lado.
     OtherSide(u64),
+    /// Item da extensão dona da aba: mostra a aba e roda o comando (ele vale para a aba com o foco).
+    ExtCommand(u64, String),
 }
 
 struct Tab {
@@ -514,6 +516,9 @@ struct Tab {
     right: bool,
     /// Aba sem título pedida pelo usuário (`Ctrl+N`): mesmo vazia, aparece no lugar da tela inicial.
     kept: bool,
+    /// Aba desenhada por uma extensão (o terminal na área do editor, RFC 0024): o índice dela e o que ela pediu. O
+    /// `editor` fica vazio, sem arquivo, e não aparece.
+    ext: Option<(usize, tea_core::EditorTab)>,
 }
 
 struct Panel {
@@ -644,6 +649,9 @@ struct App {
     splash: Option<Splash>,
     /// Ponteiro sobre um painel lateral: um clique ali tira o foco do editor.
     pointer_over_panel: bool,
+    /// Ponteiro sobre o conteúdo de uma aba de extensão (o terminal no editor): um clique ali a torna a ativa e tira o
+    /// foco do editor de arquivo (o terminal pega o teclado sozinho).
+    hover_ext_tab: Option<u64>,
     /// Ilha de painel sob o mouse e a que recebeu o último clique (RFC 0015: a borda da ilha com o foco). O editor
     /// com o foco vale mais que esta.
     hover_slot: Option<Slot>,
@@ -688,6 +696,8 @@ struct App {
     ide_state_due: bool,
     mascot: mascot::Mascot,
     mascot_diag: std::collections::HashMap<(PathBuf, String), (usize, usize)>,
+    /// O último [`CoreEvent::EditorTabs`] mandado a cada extensão com abas no editor.
+    ext_tabs_sent: std::collections::HashMap<usize, (Vec<u64>, Option<u64>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -735,6 +745,8 @@ enum Message {
     WindowResized(iced::Size),
     Frame(Instant),
     PointerOverPanel(bool),
+    /// O mouse entrou (`Some`) ou saiu do conteúdo da aba de extensão com este id.
+    HoverExtTab(Option<u64>),
     /// O mouse entrou (`true`) ou saiu de uma ilha de painel.
     HoverSlot(Slot, bool),
     /// O mouse entrou (`true`) ou saiu de uma aba.
@@ -838,6 +850,7 @@ impl App {
             restart: false,
             splash: show_splash.then(|| Splash::new(started)),
             pointer_over_panel: false,
+            hover_ext_tab: None,
             hover_slot: None,
             focus_slot: None,
             hover_tab: None,
@@ -865,6 +878,7 @@ impl App {
             ide_state_due: false,
             mascot,
             mascot_diag: Default::default(),
+            ext_tabs_sent: Default::default(),
             last_status: EditorStatus::default(),
             nav: nav::History::default(),
             outline_seen: (u64::MAX, 0),
@@ -1088,6 +1102,12 @@ impl App {
                         p.icon = Some(icon);
                     }
                 }
+                Request::EditorTab(tab) => tasks.push(self.ext_tab(ext, tab)),
+                Request::CloseEditorTab { key } => {
+                    if let Some(id) = self.ext_tab_id(ext, key) {
+                        tasks.push(self.remove_tab(id, false));
+                    }
+                }
             }
         }
         Task::batch(tasks)
@@ -1235,7 +1255,7 @@ impl App {
         self.style_editor(&mut editor);
         // Abre no lado com foco.
         let right = self.tabs.get(self.active).is_some_and(|t| t.right);
-        self.tabs.push(Tab { id: self.next_tab_id, editor, right, kept: false });
+        self.tabs.push(Tab { id: self.next_tab_id, editor, right, kept: false, ext: None });
         self.next_tab_id += 1;
         self.tabs.len() - 1
     }
@@ -2577,7 +2597,7 @@ impl App {
             old.editor.lose_focus();
         }
         self.active = i;
-        if self.palette.is_none() && self.splash.is_none() {
+        if self.palette.is_none() && self.splash.is_none() && self.tabs[i].ext.is_none() {
             self.editor_mut().focus();
         }
         let path = self.active_path().map(Path::to_path_buf);
@@ -2587,8 +2607,47 @@ impl App {
         Task::batch([changed, self.emit_status(false), self.request_outline(), self.send_active_text()])
     }
 
+    /// Abre a aba de uma extensão no editor (no lado com foco), ou atualiza a que já existe com essa `key`.
+    fn ext_tab(&mut self, ext: usize, tab: tea_core::EditorTab) -> Task<Message> {
+        let focus = tab.focus;
+        let i = match self.ext_tab_id(ext, tab.key).and_then(|id| self.tab_index(id)) {
+            Some(i) => {
+                self.tabs[i].ext = Some((ext, tab));
+                i
+            }
+            None => {
+                // No lugar da tela inicial (a aba vazia do começo), como um arquivo aberto.
+                let welcome = self.showing_welcome();
+                let i = self.push_tab(Editor::scratch(""));
+                self.tabs[i].kept = true;
+                self.tabs[i].ext = Some((ext, tab));
+                if welcome {
+                    self.tabs.remove(0);
+                    self.active = 0;
+                    return self.set_active(0);
+                }
+                i
+            }
+        };
+        if focus { self.set_active(i) } else { Task::none() }
+    }
+
+    fn ext_tab_id(&self, ext: usize, key: u64) -> Option<u64> {
+        self.tabs.iter().find(|t| t.ext.as_ref().is_some_and(|(e, tab)| *e == ext && tab.key == key)).map(|t| t.id)
+    }
+
+    /// A aba ativa é de uma extensão (não tem editor de verdade).
+    fn active_is_ext(&self) -> bool {
+        self.tabs.get(self.active).is_some_and(|t| t.ext.is_some())
+    }
+
     fn close_tab(&mut self, id: u64, force: bool) -> Task<Message> {
         let Some(i) = self.tab_index(id) else { return Task::none() };
+        // A aba de uma extensão: quem fecha é ela (o terminal pergunta antes de encerrar um agente).
+        if let Some((ext, tab)) = &self.tabs[i].ext {
+            let (ext, key) = (*ext, tab.key);
+            return self.call_ext(ext, |e, ctx| e.on_event(&CoreEvent::EditorTabClose { key }, ctx));
+        }
         let editor = &self.tabs[i].editor;
         if editor.is_modified() && !force {
             let name = editor.file_name();
@@ -2605,6 +2664,13 @@ impl App {
             let excess = self.closed_tabs.len().saturating_sub(CLOSED_TABS_MAX);
             self.closed_tabs.drain(..excess);
         }
+        self.remove_tab(id, true)
+    }
+
+    /// Tira a aba, sem perguntar nada: saindo a ativa, o foco vai para a vizinha do mesmo lado. Sem `focus`, uma aba
+    /// que não era a ativa sai sem mexer no foco (a extensão fechou a dela enquanto o usuário fazia outra coisa).
+    fn remove_tab(&mut self, id: u64, focus: bool) -> Task<Message> {
+        let Some(i) = self.tab_index(id) else { return Task::none() };
         let right = self.tabs[i].right;
         let active_id = self.tabs[self.active].id;
         let removed = self.tabs.remove(i).id;
@@ -2624,6 +2690,10 @@ impl App {
                 self.other_tab = self.side_neighbor(i, right, None).map(|j| self.tabs[j].id);
             }
             self.active = self.tab_index(active_id).unwrap_or(0);
+            if !focus {
+                self.normalize_split();
+                return Task::none();
+            }
         }
         self.normalize_split();
         self.set_active(self.active)
@@ -2999,6 +3069,18 @@ impl App {
             "editor.toggle_vim" => Some(EditorAction::ToggleVim),
             _ => None,
         };
+        // Numa aba de extensão (o terminal no editor) não há texto: os comandos do editor e do arquivo não valem.
+        if self.active_is_ext()
+            && (action.is_some()
+                || (id.starts_with("lsp.") && id != "lsp.restart")
+                || matches!(
+                    id,
+                    "file.save" | "file.save_as" | "file.save_as_path" | "file.encoding" | "table.toggle" | "nav.file_symbol"
+                        | "debug.toggle_breakpoint"
+                ))
+        {
+            return Task::none();
+        }
         if let Some(action) = action {
             let tab_id = self.tabs[self.active].id;
             let task = self.editor_mut().run(action).map(move |m| Message::Editor(tab_id, m));
@@ -3339,8 +3421,10 @@ impl App {
         Task::batch(tasks)
     }
 
-    /// Fecha várias abas; se alguma tiver alterações, pergunta uma vez só para todas.
+    /// Fecha várias abas; se alguma tiver alterações, pergunta uma vez só para todas. As abas de extensão ficam: um
+    /// terminal no editor roda um processo, e só sai fechando a aba dele.
     fn close_many(&mut self, ids: Vec<u64>) -> Task<Message> {
+        let ids: Vec<u64> = ids.into_iter().filter(|&id| self.tab_index(id).is_some_and(|i| self.tabs[i].ext.is_none())).collect();
         let modified: Vec<String> = ids
             .iter()
             .filter_map(|&id| self.tab_index(id))
@@ -3389,6 +3473,14 @@ impl App {
         } else {
             menu.separator().disabled(None, other)
         };
+        if let Some((_, ext)) = self.tabs.get(i).and_then(|t| t.ext.as_ref())
+            && !ext.menu.is_empty()
+        {
+            menu = menu.separator();
+            for (label, command) in &ext.menu {
+                menu = menu.item(None, label.clone(), CoreMenu::ExtCommand(id, command.clone()));
+            }
+        }
         if let Some(path) = self.tabs.get(i).and_then(|t| t.editor.path()) {
             let rel = display_rel(path, &self.root);
             let dir = path.parent().unwrap_or(&self.root).to_path_buf();
@@ -3413,13 +3505,20 @@ impl App {
                 self.close_many(others)
             }
             CoreMenu::OtherSide(id) => self.move_to_other_side(id),
+            CoreMenu::ExtCommand(id, command) => {
+                let Some(i) = self.tab_index(id) else { return Task::none() };
+                let activate = self.set_active(i);
+                // A extensão precisa saber da aba com o foco antes do comando.
+                let tabs = self.sync_ext_tabs();
+                Task::batch([activate, tabs, self.run_command(&command)])
+            }
             CoreMenu::CloseRight(id) => {
                 let all = self.side_ids(id);
                 let right = all.iter().position(|&t| t == id).map_or_else(Vec::new, |i| all[i + 1..].to_vec());
                 self.close_many(right)
             }
             CoreMenu::CloseSaved => {
-                let saved: Vec<u64> = self.tabs.iter().filter(|t| !t.editor.is_modified()).map(|t| t.id).collect();
+                let saved: Vec<u64> = self.tabs.iter().filter(|t| !t.editor.is_modified() && t.ext.is_none()).map(|t| t.id).collect();
                 self.close_ids(&saved)
             }
             CoreMenu::CloseAll => {
@@ -4099,6 +4198,14 @@ impl App {
         for l in &list {
             pick = pick.item(Some(tea_core::icons::Icon::Terminal), l.name.clone(), l.command.clone(), launcher::Choice::Here(l.clone()));
         }
+        // O mesmo agente no outro lugar: no editor (ou no painel, com `open_in = "editor"`).
+        for l in &list {
+            let label = match agents.open_in {
+                tea_core::config::OpenIn::Panel => fl!("launcher-in-editor", name = l.name.clone()),
+                tea_core::config::OpenIn::Editor => fl!("launcher-in-panel", name = l.name.clone()),
+            };
+            pick = pick.item(Some(tea_core::icons::Icon::Terminal), label, l.command.clone(), launcher::Choice::Elsewhere(l.clone()));
+        }
         for l in list {
             let label = fl!("launcher-worktree", name = l.name.clone());
             pick = pick.item(Some(tea_core::icons::Icon::SourceControl), label, l.command.clone(), launcher::Choice::AskBranch(l));
@@ -4170,9 +4277,11 @@ impl App {
         if !self.extensions.iter().any(|e| e.id() == "terminal") {
             return self.notify(fl!("tasks-no-terminal"));
         }
-        let (l, worktree) = match choice {
-            launcher::Choice::Here(l) => (l, None),
-            launcher::Choice::Worktree(l, branch) => (l, Some(branch)),
+        let editor = self.config.agents.open_in == tea_core::config::OpenIn::Editor;
+        let (l, worktree, in_editor) = match choice {
+            launcher::Choice::Here(l) => (l, None, editor),
+            launcher::Choice::Elsewhere(l) => (l, None, !editor),
+            launcher::Choice::Worktree(l, branch) => (l, Some(branch), editor),
             launcher::Choice::AskBranch(l) => return self.choose_agent(launcher::Choice::AskBranch(l)),
         };
         let title = match &worktree {
@@ -4180,7 +4289,7 @@ impl App {
             None => l.name.clone(),
         };
         let intro = self.intro_for(&l);
-        self.broadcast(CoreEvent::LaunchAgent { title, command: l.command, worktree, intro })
+        self.broadcast(CoreEvent::LaunchAgent { title, command: l.command, worktree, intro, in_editor })
     }
 
     /// A mensagem inicial (RFC 0030): na primeira vez deste agente neste projeto, e só se o projeto tem as instruções
@@ -4405,9 +4514,49 @@ impl App {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.handle(message);
+        let tabs = self.sync_ext_tabs();
         self.save_session(false);
         self.publish_ide_state();
-        task
+        Task::batch([task, tabs])
+    }
+
+    /// Conta a cada extensão quais abas dela estão na tela e qual tem o foco, quando isso muda.
+    fn sync_ext_tabs(&mut self) -> Task<Message> {
+        let mut now: std::collections::HashMap<usize, (Vec<u64>, Option<u64>)> = std::collections::HashMap::new();
+        for t in &self.tabs {
+            if let Some((ext, _)) = &t.ext {
+                now.entry(*ext).or_default();
+            }
+        }
+        if !self.showing_welcome() {
+            for i in std::iter::once(self.active).chain(self.other_index()) {
+                if let Some((ext, tab)) = self.tabs.get(i).and_then(|t| t.ext.as_ref()) {
+                    let entry = now.entry(*ext).or_default();
+                    entry.0.push(tab.key);
+                    if i == self.active {
+                        entry.1 = Some(tab.key);
+                    }
+                }
+            }
+        }
+        // Quem não tem mais aba nenhuma fica sabendo uma vez (lista vazia).
+        for ext in self.ext_tabs_sent.keys() {
+            now.entry(*ext).or_default();
+        }
+        let mut tasks = Vec::new();
+        for (ext, (shown, active)) in now {
+            if self.ext_tabs_sent.get(&ext) == Some(&(shown.clone(), active)) {
+                continue;
+            }
+            let event = CoreEvent::EditorTabs { shown: shown.clone(), active };
+            tasks.push(self.call_ext(ext, |e, ctx| e.on_event(&event, ctx)));
+            if shown.is_empty() && active.is_none() && !self.tabs.iter().any(|t| t.ext.as_ref().is_some_and(|(e, _)| *e == ext)) {
+                self.ext_tabs_sent.remove(&ext);
+            } else {
+                self.ext_tabs_sent.insert(ext, (shown, active));
+            }
+        }
+        Task::batch(tasks)
     }
 
     /// O que a IDE mostra agora, para `idetea status`.
@@ -4609,6 +4758,10 @@ impl App {
                 self.pointer_over_panel = over;
                 Task::none()
             }
+            Message::HoverExtTab(id) => {
+                self.hover_ext_tab = id;
+                Task::none()
+            }
             Message::HoverSlot(slot, over) => {
                 if over {
                     self.hover_slot = Some(slot);
@@ -4657,6 +4810,13 @@ impl App {
                     self.editor_mut().lose_focus();
                 }
                 self.focus_slot = self.hover_slot;
+                if let Some(i) = self.hover_ext_tab.and_then(|id| self.tab_index(id)) {
+                    self.editor_mut().lose_focus();
+                    self.focus_slot = None;
+                    if i != self.active {
+                        return self.set_active(i);
+                    }
+                }
                 Task::none()
             }
             Message::ModifiersChanged(modifiers) => {
@@ -4910,13 +5070,30 @@ impl App {
                     iced::widget::space().into()
                 };
                 let close = container(close).width(14).center_x(14);
-                // Na aba ativa o "●" de não salvo some no lugar do "×"; aí ele fica no título.
-                let title = if kind == Tab::Active { t.editor.title() } else { t.editor.file_name() };
-                let icon = tea_core::file_icons::icon(&t.editor.file_name(), 13.0, true);
-                let tab = button(row![icon, text(title).size(13), close].spacing(6).align_y(iced::Center))
+                let content = match &t.ext {
+                    // A aba de uma extensão: o ícone, o ponto do estado e o título que ela mandou.
+                    Some((_, ext)) => {
+                        let mut r = row![tea_core::icons::icon(ext.icon).size(13)].spacing(6).align_y(iced::Center);
+                        if let Some(color) = ext.dot {
+                            r = r.push(text("●").size(9).color(color));
+                        }
+                        r.push(text(ext.title.clone()).size(13)).push(close)
+                    }
+                    None => {
+                        // Na aba ativa o "●" de não salvo some no lugar do "×"; aí ele fica no título.
+                        let title = if kind == Tab::Active { t.editor.title() } else { t.editor.file_name() };
+                        let icon = tea_core::file_icons::icon(&t.editor.file_name(), 13.0, true);
+                        row![icon, text(title).size(13), close].spacing(6).align_y(iced::Center)
+                    }
+                };
+                let tab = button(content)
                     .on_press(Message::SelectTab(id))
                     .style(move |theme: &Theme, status| tea_core::style::tab(theme, status, kind))
                     .padding([3, 8]);
+                let tab: Element<'_, Message> = match t.ext.as_ref().filter(|(_, e)| !e.tip.is_empty()) {
+                    Some((_, e)) => tea_core::icons::with_tip(tab, e.tip.clone()),
+                    None => tab.into(),
+                };
                 // Botão do meio fecha; botão direito abre o menu.
                 let tab = mouse_area(tab)
                     .on_middle_press(Message::CloseTab(id))
@@ -4933,10 +5110,23 @@ impl App {
             tabs = tabs.extend(self.file_action_buttons());
         }
         let editor: Element<'_, Message> = match shown {
-            Some(i) => {
-                let tab_id = self.tabs[i].id;
-                self.tabs[i].editor.view().map(move |m| Message::Editor(tab_id, m))
-            }
+            Some(i) => match &self.tabs[i].ext {
+                // A extensão desenha; os atalhos Ctrl+Shift da IDE continuam valendo, como no painel.
+                Some((ext, tab)) => {
+                    let (ext, tab_id) = (*ext, self.tabs[i].id);
+                    match self.extensions[ext].tab_view(tab.key) {
+                        Some(view) => mouse_area(self.pass_ide_keys(view.map(move |m| Message::Ext(ext, m))))
+                            .on_enter(Message::HoverExtTab(Some(tab_id)))
+                            .on_exit(Message::HoverExtTab(None))
+                            .into(),
+                        None => iced::widget::space().into(),
+                    }
+                }
+                None => {
+                    let tab_id = self.tabs[i].id;
+                    self.tabs[i].editor.view().map(move |m| Message::Editor(tab_id, m))
+                }
+            },
             None => iced::widget::space().into(),
         };
         let mut side = column![tabs].spacing(4).width(Fill).height(Fill);
@@ -5014,7 +5204,9 @@ impl App {
             }
         }
         // Onde está o teclado: o editor com o foco vale mais; senão, a ilha de painel do último clique.
-        let editor_focus = self.editor().is_focused().then(|| self.tabs[self.active].right);
+        // Numa aba de extensão (o terminal no editor), o teclado está nela enquanto nenhum painel foi clicado depois.
+        let ext_focus = self.active_is_ext() && self.focus_slot.is_none();
+        let editor_focus = (self.editor().is_focused() || ext_focus).then(|| self.tabs[self.active].right);
         let panel_focus = if editor_focus.is_some() { None } else { self.focus_slot };
         let side_island = |right: bool, content| island(islands, editor_focus == Some(right), content);
         // Ilha de painel: avisa quando o mouse entra ou sai, para saber qual recebe o clique.

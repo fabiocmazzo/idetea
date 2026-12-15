@@ -128,6 +128,12 @@ La liste complète, pour le lecteur technique. Pour la version courte, voir le [
 - Fermer un agent ou une tâche encore en cours demande d'abord.
 - Deux terminaux côte à côte (`Ctrl+Shift+5` ou le bouton de division) ; cliquer ou taper dans l'un lui donne le
   focus.
+- Un terminal peut passer dans un onglet de l'éditeur, à côté du code et sur toute la hauteur (*Terminal : déplacer
+  vers l'éditeur*, ou le bouton ↗ de la barre du panneau) : le même programme, avec son point d'état sur l'onglet. Il
+  participe à l'éditeur divisé et à `Ctrl+PgUp/PgDn` ; le menu de son onglet propose *Déplacer vers le panneau* et
+  *Renommer*. Fermer l'onglet arrête le terminal (un agent en cours demande d'abord). Le lanceur liste chaque agent
+  aussi « dans l'éditeur » ; `[agents] open_in = "editor"` en fait le choix par défaut. À la réouverture de l'IDE,
+  les terminaux reviennent là où ils étaient.
 - Recherche dans le terminal (la loupe, ou *Terminal : rechercher*) : texte simple, le résultat le plus récent
   d'abord.
 - `[terminal] scrollback` fixe le nombre de lignes que garde chaque onglet (10000 par défaut).

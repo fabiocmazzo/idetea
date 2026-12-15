@@ -131,6 +131,30 @@ deixariam esperando. Numa aba de uma IDE até a 0.17.0 (sem `IDETEA_ROOT`), a CL
   (`tea-editor`), e a aba precisa de um tipo novo que delega a `view` para a extensão do terminal.
 - **[Recomendação]** O lançador (`Ctrl+Shift+A`) ganha a escolha "abrir no editor" e `[agents] open_in = "editor"`.
 
+**Como ficou (2026-12-10, aprovado no painel no mesmo dia):**
+
+- **[Fato]** A aba do editor ganhou uma segunda forma: `Tab.ext` guarda a extensão dona e o que ela pediu
+  (`tea_core::EditorTab`: título, ícone, ponto do estado, dica e itens do menu). O `Editor` da aba fica vazio, sem
+  arquivo e sem foco, e por isso sessão, salvar, LSP e backup passam por ela sem mudança; os comandos do editor e do
+  arquivo (`editor.*`, `file.save*`, `lsp.*` menos `lsp.restart`, encoding, tabela, ponto de parada) não fazem nada
+  nela. O conteúdo vem de `Extension::tab_view(key)`, com os atalhos Ctrl+Shift da IDE passando, como no painel.
+- **[Fato]** API: `Context::editor_tab` abre ou atualiza a aba, `Context::close_editor_tab` a tira;
+  `CoreEvent::EditorTabClose` (o usuário pediu para fechar: a extensão decide, e o terminal pergunta antes de
+  encerrar um agente) e `CoreEvent::EditorTabs` (quais abas dela estão na tela e qual tem o foco), só para a dona.
+- **[Fato]** O processo é o mesmo (local ou no `pty-host`); o painel deixa de mostrar o terminal e mostra outro, ou
+  some. Comandos *Terminal: mover para o editor* (também um botão na barra do painel) e *Terminal: mover para o
+  painel*; o menu da aba tem *Mover para o painel* e *Renomear*. Fechar a aba encerra o terminal; *Fechar
+  outras/todas/salvas* não mexem nas abas de terminal.
+- **[Fato]** O lançador lista cada agente também no outro lugar ("· no editor", ou "· no painel" com
+  `[agents] open_in = "editor"`). `Ctrl+L` cola primeiro no agente de uma aba do editor que está à vista.
+- **[Fato]** Cada aba salva diz se estava no editor (`editor` em `terminals/<pasta>-<hash>.toml`): ao reabrir, volta para lá sem
+  pegar o foco; um agente retomado também.
+- **[Fato]** Clicar no terminal do editor torna a aba ativa e tira o foco do editor de arquivo (o mesmo esquema do
+  painel: a IDE sabe sobre o que o mouse está).
+- Fica para depois: a busca no terminal do editor (o `Ctrl+Shift+F` do terminal age no painel), a ordem das abas de
+  terminal entre os arquivos ao reabrir (elas voltam no fim) e um pedido de agente (`idetea run`/`agent`) abrir direto
+  no editor.
+
 ### 4. Desempenho
 
 - `redraw_if_moved` reaplica a fonte só no terminal que vai aparecer e marca os outros como "sujos"; cada um se
@@ -428,6 +452,9 @@ terminal entre duas IDEs abertas ao mesmo tempo (a segunda vê "aberto em outra 
    e generalizar isso toca sessão, editor dividido, salvar e fechar. Enquanto isso, o painel do terminal já pode
    ficar à direita, com toda a altura, por `[extensions] terminal = { slot = "right" }` (vale ao recarregar o
    config).
+6. **Terminal na área do editor** (painel, 2026-12-10): feito como uma aba de verdade entre os arquivos (não o
+   painel inteiro num lado do editor); fechar a aba encerra o terminal, com a confirmação de sempre; o lançador
+   ganha "no editor" e `[agents] open_in`; ao reabrir, cada terminal volta onde estava.
 
 ## Ordem de implementação
 

@@ -107,6 +107,11 @@ The full list, for the technical reader. For the short version, see the [README]
   Double-click a tab (or *Terminal: rename tab*) to name it.
 - Closing an agent or a task that is still running asks first.
 - Two terminals side by side (`Ctrl+Shift+5` or the split button); click or type in one to give it the focus.
+- A terminal can move to an editor tab, next to the code and with the full height (*Terminal: move to the editor*,
+  or the ↗ button in the panel bar): same program, with its state dot on the tab. It takes part in the split editor
+  and `Ctrl+PgUp/PgDn`; its tab menu has *Move to the panel* and *Rename*. Closing the tab ends the terminal (a
+  running agent asks first). The launcher lists each agent also "in the editor"; `[agents] open_in = "editor"`
+  makes that the default. Terminals come back where they were when the IDE reopens.
 - Find in the terminal (the magnifier, or *Terminal: find*): plain text, newest match first.
 - `[terminal] scrollback` sets how many lines each tab keeps (10000 by default).
 - `Ctrl+click` (`Cmd+click` on macOS) follows what the terminal shows. A file path (`src/main.rs:42:5`, rustc's
