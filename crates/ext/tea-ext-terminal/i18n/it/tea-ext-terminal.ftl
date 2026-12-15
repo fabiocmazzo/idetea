@@ -80,6 +80,7 @@ terminal-find-close = Chiudi la ricerca
 cmd-terminal-split = Terminale: dividi (o unisci)
 cmd-terminal-to-editor = Terminale: sposta nell'editor
 cmd-terminal-to-panel = Terminale: sposta nel pannello
+cmd-terminal-runs = Terminale: esecuzioni (cosa stanno eseguendo i terminali)
 cmd-terminal-resume = Terminale: riprendi gli agenti della sessione precedente
 cmd-terminal-orphans = Terminale: terminali della sessione precedente ancora attivi
 terminal-resume-nothing = Nessun agente della sessione precedente in attesa.
@@ -118,3 +119,36 @@ terminal-menu-rename = Rinomina
 terminal-to-editor-tip = Sposta in una scheda dell'editor
 terminal-nothing-to-move = Nel pannello non c'è un terminale da spostare.
 terminal-not-in-editor = La scheda attiva dell'editor non è un terminale.
+
+# Painel de execuções (RFC 0031)
+runs-title = Esecuzioni
+runs-count = { $count ->
+    [one] 1 in esecuzione
+   *[other] { $count } in esecuzione
+}
+runs-bar-tip = Cosa stanno eseguendo i terminali
+runs-loading = Lettura dei processi…
+runs-empty = Nessun terminale sta eseguendo altro oltre alla shell o all'agente.
+runs-closed = Da terminali chiusi
+runs-outside = Fuori dall'albero (hanno lasciato il terminale, ma vengono da lì)
+runs-col-cmd = Comando
+runs-col-time = Tempo
+runs-col-cpu = CPU
+runs-col-mem = Memoria
+runs-go = Vai al terminale
+runs-stop = Ferma
+runs-stop-all = Ferma tutto ciò che questo terminale sta eseguendo
+runs-stop-all-title = Fermare tutto in { $name }?
+runs-stop-all-text = { $count ->
+    [one] 1 esecuzione riceve SIGTERM, insieme ai processi figli. La shell o l'agente continua.
+   *[other] { $count } esecuzioni ricevono SIGTERM, insieme ai processi figli. La shell o l'agente continua.
+}
+runs-stop-outside-title = Fermare un processo fuori dall'albero?
+runs-stop-outside-text = { $cmd } ha lasciato l'albero del terminale (per esempio con nohup o setsid). Lui e i processi figli ricevono SIGTERM.
+runs-stop-confirm = Ferma
+runs-stop-cancel = Annulla
+runs-stopping = in arresto…
+runs-force = Forza
+runs-copy = Copia il comando
+runs-open-port = Apri nel browser
+runs-open-failed = Impossibile aprire il browser: { $error }

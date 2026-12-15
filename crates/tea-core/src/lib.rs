@@ -35,6 +35,7 @@ pub mod syntaxes;
 pub mod outline;
 pub mod os;
 pub mod pick;
+pub mod procs;
 pub mod replace;
 pub mod style;
 pub mod keymap;
@@ -88,6 +89,9 @@ pub enum CoreEvent {
     Appearance { theme: Theme, font_size: f32, code_font: crate::fonts::CodeFont },
     /// Um painel desta extensão foi aberto pelo usuário (barra de ícones). Só o dono recebe.
     PanelShown(PanelId),
+    /// Os painéis desta extensão que estão na tela agora, por qualquer caminho (barra de ícones, comando, aba de
+    /// baixo trocada). Chega quando a lista muda; a primeira vez, logo que algum aparece. Só o dono recebe.
+    PanelsVisible(Vec<PanelId>),
     /// Status de controle de versão dos arquivos (vindo da extensão git). Substitui o anterior.
     /// Caminhos absolutos; uma pasta nova ou ignorada inteira aparece como a própria pasta.
     FileStatuses(Arc<HashMap<PathBuf, FileStatus>>),

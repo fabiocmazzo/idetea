@@ -80,6 +80,7 @@ terminal-find-close = Fechar a busca
 cmd-terminal-split = Terminal: dividir (ou juntar)
 cmd-terminal-to-editor = Terminal: mover para o editor
 cmd-terminal-to-panel = Terminal: mover para o painel
+cmd-terminal-runs = Terminal: execuções (o que os terminais estão rodando)
 cmd-terminal-resume = Terminal: retomar agentes da sessão anterior
 cmd-terminal-orphans = Terminal: terminais da sessão anterior ainda rodando
 terminal-resume-nothing = Nenhum agente da sessão anterior esperando.
@@ -118,3 +119,36 @@ terminal-menu-rename = Renomear
 terminal-to-editor-tip = Mover para uma aba do editor
 terminal-nothing-to-move = Não há terminal no painel para mover.
 terminal-not-in-editor = A aba com o foco no editor não é um terminal.
+
+# Painel de execuções (RFC 0031)
+runs-title = Execuções
+runs-count = { $count ->
+    [one] 1 em execução
+   *[other] { $count } em execução
+}
+runs-bar-tip = O que os terminais estão rodando
+runs-loading = Lendo os processos…
+runs-empty = Nenhum terminal está rodando nada além do shell ou do agente.
+runs-closed = De terminais fechados
+runs-outside = Fora da árvore (saíram do terminal, mas vieram dele)
+runs-col-cmd = Comando
+runs-col-time = Tempo
+runs-col-cpu = CPU
+runs-col-mem = Memória
+runs-go = Ir para o terminal
+runs-stop = Parar
+runs-stop-all = Parar tudo o que este terminal está rodando
+runs-stop-all-title = Parar tudo em { $name }?
+runs-stop-all-text = { $count ->
+    [one] 1 execução recebe SIGTERM, junto com os processos filhos. O shell ou o agente continua.
+   *[other] { $count } execuções recebem SIGTERM, junto com os processos filhos. O shell ou o agente continua.
+}
+runs-stop-outside-title = Parar um processo fora da árvore?
+runs-stop-outside-text = { $cmd } saiu da árvore do terminal (por exemplo com nohup ou setsid). Ele e os processos filhos recebem SIGTERM.
+runs-stop-confirm = Parar
+runs-stop-cancel = Cancelar
+runs-stopping = parando…
+runs-force = Forçar
+runs-copy = Copiar o comando
+runs-open-port = Abrir no navegador
+runs-open-failed = Não deu para abrir o navegador: { $error }

@@ -80,6 +80,7 @@ terminal-find-close = Suche schließen
 cmd-terminal-split = Terminal: teilen (oder zusammenführen)
 cmd-terminal-to-editor = Terminal: in den Editor verschieben
 cmd-terminal-to-panel = Terminal: ins Panel verschieben
+cmd-terminal-runs = Terminal: Ausführungen (was die Terminals gerade ausführen)
 cmd-terminal-resume = Terminal: Agenten der letzten Sitzung fortsetzen
 cmd-terminal-orphans = Terminal: Terminals der letzten Sitzung, die noch laufen
 terminal-resume-nothing = Keine Agenten der letzten Sitzung warten.
@@ -118,3 +119,36 @@ terminal-menu-rename = Umbenennen
 terminal-to-editor-tip = In einen Editor-Tab verschieben
 terminal-nothing-to-move = Im Panel gibt es kein Terminal zum Verschieben.
 terminal-not-in-editor = Der aktive Editor-Tab ist kein Terminal.
+
+# Painel de execuções (RFC 0031)
+runs-title = Ausführungen
+runs-count = { $count ->
+    [one] 1 läuft
+   *[other] { $count } laufen
+}
+runs-bar-tip = Was die Terminals gerade ausführen
+runs-loading = Prozesse werden gelesen…
+runs-empty = Kein Terminal führt etwas außer der Shell oder dem Agenten aus.
+runs-closed = Aus geschlossenen Terminals
+runs-outside = Außerhalb des Baums (haben das Terminal verlassen, stammen aber daraus)
+runs-col-cmd = Befehl
+runs-col-time = Zeit
+runs-col-cpu = CPU
+runs-col-mem = Speicher
+runs-go = Zum Terminal
+runs-stop = Stoppen
+runs-stop-all = Alles stoppen, was dieses Terminal ausführt
+runs-stop-all-title = Alles in { $name } stoppen?
+runs-stop-all-text = { $count ->
+    [one] 1 Ausführung erhält SIGTERM, zusammen mit ihren Kindprozessen. Die Shell oder der Agent läuft weiter.
+   *[other] { $count } Ausführungen erhalten SIGTERM, zusammen mit ihren Kindprozessen. Die Shell oder der Agent läuft weiter.
+}
+runs-stop-outside-title = Einen Prozess außerhalb des Baums stoppen?
+runs-stop-outside-text = { $cmd } hat den Prozessbaum des Terminals verlassen (zum Beispiel mit nohup oder setsid). Er und seine Kindprozesse erhalten SIGTERM.
+runs-stop-confirm = Stoppen
+runs-stop-cancel = Abbrechen
+runs-stopping = wird gestoppt…
+runs-force = Erzwingen
+runs-copy = Befehl kopieren
+runs-open-port = Im Browser öffnen
+runs-open-failed = Der Browser ließ sich nicht öffnen: { $error }

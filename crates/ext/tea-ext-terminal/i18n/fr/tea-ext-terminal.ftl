@@ -80,6 +80,7 @@ terminal-find-close = Fermer la recherche
 cmd-terminal-split = Terminal : diviser (ou réunir)
 cmd-terminal-to-editor = Terminal : déplacer vers l’éditeur
 cmd-terminal-to-panel = Terminal : déplacer vers le panneau
+cmd-terminal-runs = Terminal : exécutions (ce que les terminaux exécutent)
 cmd-terminal-resume = Terminal : reprendre les agents de la session précédente
 cmd-terminal-orphans = Terminal : terminaux de la session précédente encore en cours
 terminal-resume-nothing = Aucun agent de la session précédente en attente.
@@ -118,3 +119,36 @@ terminal-menu-rename = Renommer
 terminal-to-editor-tip = Déplacer vers un onglet de l’éditeur
 terminal-nothing-to-move = Aucun terminal à déplacer dans le panneau.
 terminal-not-in-editor = L’onglet actif de l’éditeur n’est pas un terminal.
+
+# Painel de execuções (RFC 0031)
+runs-title = Exécutions
+runs-count = { $count ->
+    [one] 1 en cours
+   *[other] { $count } en cours
+}
+runs-bar-tip = Ce que les terminaux exécutent
+runs-loading = Lecture des processus…
+runs-empty = Aucun terminal n'exécute autre chose que le shell ou l'agent.
+runs-closed = De terminaux fermés
+runs-outside = Hors de l'arbre (sortis du terminal, mais venus de lui)
+runs-col-cmd = Commande
+runs-col-time = Durée
+runs-col-cpu = CPU
+runs-col-mem = Mémoire
+runs-go = Aller au terminal
+runs-stop = Arrêter
+runs-stop-all = Arrêter tout ce que ce terminal exécute
+runs-stop-all-title = Tout arrêter dans { $name } ?
+runs-stop-all-text = { $count ->
+    [one] 1 exécution reçoit SIGTERM, avec ses processus enfants. Le shell ou l'agent continue.
+   *[other] { $count } exécutions reçoivent SIGTERM, avec leurs processus enfants. Le shell ou l'agent continue.
+}
+runs-stop-outside-title = Arrêter un processus hors de l'arbre ?
+runs-stop-outside-text = { $cmd } a quitté l'arbre du terminal (par exemple avec nohup ou setsid). Lui et ses processus enfants reçoivent SIGTERM.
+runs-stop-confirm = Arrêter
+runs-stop-cancel = Annuler
+runs-stopping = arrêt…
+runs-force = Forcer
+runs-copy = Copier la commande
+runs-open-port = Ouvrir dans le navigateur
+runs-open-failed = Impossible d'ouvrir le navigateur : { $error }
