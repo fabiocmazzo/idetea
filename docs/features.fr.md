@@ -134,6 +134,12 @@ La liste complète, pour le lecteur technique. Pour la version courte, voir le [
   *Renommer*. Fermer l'onglet arrête le terminal (un agent en cours demande d'abord). Le lanceur liste chaque agent
   aussi « dans l'éditeur » ; `[agents] open_in = "editor"` en fait le choix par défaut. À la réouverture de l'IDE,
   les terminaux reviennent là où ils étaient.
+- Le panneau *Exécutions* (l'icône d'arbre, ou *Terminal : exécutions*) montre ce que chaque terminal exécute, y
+  compris les commandes d'un agent : l'arbre des processus avec commande, durée, CPU, mémoire et ports en écoute (un
+  port s'ouvre dans le navigateur). Les processus sortis de l'arbre (`nohup`, `setsid`) apparaissent quand même,
+  retrouvés par le `IDETEA_TERMINAL` de l'onglet. *Arrêter* envoie SIGTERM et devient *Forcer* si le processus est
+  encore là 3 s plus tard ; arrêter tout un terminal ou un processus hors de l'arbre demande d'abord. La barre d'état
+  compte les exécutions. Linux et macOS (ports : Linux seulement).
 - Recherche dans le terminal (la loupe, ou *Terminal : rechercher*) : texte simple, le résultat le plus récent
   d'abord.
 - `[terminal] scrollback` fixe le nombre de lignes que garde chaque onglet (10000 par défaut).

@@ -80,6 +80,7 @@ terminal-find-close = Close find
 cmd-terminal-split = Terminal: split (or unsplit)
 cmd-terminal-to-editor = Terminal: move to the editor
 cmd-terminal-to-panel = Terminal: move to the panel
+cmd-terminal-runs = Terminal: runs (what the terminals are running)
 cmd-terminal-resume = Terminal: resume agents from the last session
 cmd-terminal-orphans = Terminal: terminals from the last session still running
 terminal-resume-nothing = No agents from the last session waiting.
@@ -118,3 +119,36 @@ terminal-menu-rename = Rename
 terminal-to-editor-tip = Move to an editor tab
 terminal-nothing-to-move = There is no terminal in the panel to move.
 terminal-not-in-editor = The focused editor tab is not a terminal.
+
+# Painel de execuções (RFC 0031)
+runs-title = Runs
+runs-count = { $count ->
+    [one] 1 running
+   *[other] { $count } running
+}
+runs-bar-tip = What the terminals are running
+runs-loading = Reading processes…
+runs-empty = No terminal is running anything besides the shell or the agent.
+runs-closed = From closed terminals
+runs-outside = Outside the tree (left the terminal, but came from it)
+runs-col-cmd = Command
+runs-col-time = Time
+runs-col-cpu = CPU
+runs-col-mem = Memory
+runs-go = Go to the terminal
+runs-stop = Stop
+runs-stop-all = Stop everything this terminal is running
+runs-stop-all-title = Stop everything in { $name }?
+runs-stop-all-text = { $count ->
+    [one] 1 run gets SIGTERM, along with its child processes. The shell or agent keeps running.
+   *[other] { $count } runs get SIGTERM, along with their child processes. The shell or agent keeps running.
+}
+runs-stop-outside-title = Stop a process outside the tree?
+runs-stop-outside-text = { $cmd } left the terminal's process tree (for example with nohup or setsid). It and its child processes get SIGTERM.
+runs-stop-confirm = Stop
+runs-stop-cancel = Cancel
+runs-stopping = stopping…
+runs-force = Force
+runs-copy = Copy the command
+runs-open-port = Open in the browser
+runs-open-failed = Could not open the browser: { $error }

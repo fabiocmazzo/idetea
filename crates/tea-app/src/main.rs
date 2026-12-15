@@ -698,6 +698,8 @@ struct App {
     mascot_diag: std::collections::HashMap<(PathBuf, String), (usize, usize)>,
     /// O último [`CoreEvent::EditorTabs`] mandado a cada extensão com abas no editor.
     ext_tabs_sent: std::collections::HashMap<usize, (Vec<u64>, Option<u64>)>,
+    /// O último [`CoreEvent::PanelsVisible`] mandado a cada extensão.
+    panels_sent: std::collections::HashMap<usize, Vec<PanelId>>,
 }
 
 #[derive(Debug, Clone)]
@@ -879,6 +881,7 @@ impl App {
             mascot,
             mascot_diag: Default::default(),
             ext_tabs_sent: Default::default(),
+            panels_sent: Default::default(),
             last_status: EditorStatus::default(),
             nav: nav::History::default(),
             outline_seen: (u64::MAX, 0),
@@ -4515,9 +4518,37 @@ impl App {
     fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.handle(message);
         let tabs = self.sync_ext_tabs();
+        let panels = self.sync_panels_visible();
         self.save_session(false);
         self.publish_ide_state();
-        Task::batch([task, tabs])
+        Task::batch([task, tabs, panels])
+    }
+
+    /// Conta a cada extensão quais painéis dela estão na tela, quando isso muda (ver [`CoreEvent::PanelsVisible`]).
+    fn sync_panels_visible(&mut self) -> Task<Message> {
+        let mut now: std::collections::HashMap<usize, Vec<PanelId>> = std::collections::HashMap::new();
+        for (i, p) in self.panels.iter().enumerate() {
+            if p.slot != Slot::Status && self.panel_shown(i) {
+                now.entry(p.ext).or_default().push(p.id);
+            }
+        }
+        for ext in self.panels_sent.keys() {
+            now.entry(*ext).or_default();
+        }
+        let mut tasks = Vec::new();
+        for (ext, shown) in now {
+            if self.panels_sent.get(&ext).map_or(shown.is_empty(), |sent| *sent == shown) {
+                continue;
+            }
+            let event = CoreEvent::PanelsVisible(shown.clone());
+            tasks.push(self.call_ext(ext, |e, ctx| e.on_event(&event, ctx)));
+            if shown.is_empty() {
+                self.panels_sent.remove(&ext);
+            } else {
+                self.panels_sent.insert(ext, shown);
+            }
+        }
+        Task::batch(tasks)
     }
 
     /// Conta a cada extensão quais abas dela estão na tela e qual tem o foco, quando isso muda.

@@ -21,6 +21,9 @@ mod agents;
 mod host;
 mod links;
 mod saved;
+pub mod runs;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod runs_panel;
 pub mod tab_hooks;
 pub mod cli;
 mod worktree;
@@ -170,6 +173,9 @@ pub enum Message {
     FindText(String),
     /// Próxima ocorrência: `true` sobe (mais antiga), `false` desce (mais nova).
     FindNext(bool),
+    /// O painel de execuções (RFC 0031).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    Runs(runs_panel::RunsMsg),
 }
 
 /// De quanto em quanto tempo olhar o arquivo de código da tarefa.
@@ -402,6 +408,9 @@ pub struct TerminalExtension {
     /// As abas do editor destes terminais que estão na tela, e a que tem o foco (o núcleo avisa).
     editor_shown: Vec<u64>,
     editor_active: Option<u64>,
+    /// O painel de execuções (RFC 0031).
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    runs: runs_panel::RunsState,
 }
 
 /// O outro lado do painel dividido.
@@ -513,6 +522,8 @@ impl Default for TerminalExtension {
             docked: BTreeMap::new(),
             editor_shown: Vec::new(),
             editor_active: None,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            runs: Default::default(),
         }
     }
 }
@@ -2198,8 +2209,13 @@ impl TerminalExtension {
     }
 
     fn on_event_inner(&mut self, event: &CoreEvent, ctx: &mut Context) -> Task<Message> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let CoreEvent::PanelsVisible(shown) = event {
+            self.runs.visible = shown.contains(&runs_panel::RUNS);
+            return Task::none();
+        }
         // Aberto pela barra de ícones: já sobe o shell e pega o teclado.
-        if let CoreEvent::PanelShown(_) = event {
+        if let CoreEvent::PanelShown(PANEL) = event {
             if !self.showing() {
                 if !self.pending.is_empty() {
                     self.shown = Shown::Request;
@@ -2283,6 +2299,11 @@ impl TerminalExtension {
 
     fn on_command_inner(&mut self, command: &str, ctx: &mut Context) -> Task<Message> {
         match command {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            "terminal.runs" => {
+                ctx.toggle_panel(runs_panel::RUNS);
+                Task::none()
+            }
             "terminal.focus" => self.show_shell(ctx),
             "terminal.new" => {
                 if !self.start(ctx) {
@@ -2368,6 +2389,8 @@ impl TerminalExtension {
 
     fn update_inner(&mut self, message: Message, ctx: &mut Context) -> Task<Message> {
         match message {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Message::Runs(m) => return self.runs_update(m, ctx),
             Message::Start => {
                 if self.start(ctx) {
                     return self.focus_current();
@@ -2663,6 +2686,13 @@ impl Extension for TerminalExtension {
         ctx.register_command("terminal.to_panel", fl!("cmd-terminal-to-panel"));
         ctx.register_command("terminal.resume", fl!("cmd-terminal-resume"));
         ctx.register_command("terminal.orphans", fl!("cmd-terminal-orphans"));
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            ctx.register_panel_hidden(runs_panel::RUNS, fl!("runs-title"), Slot::Bottom);
+            ctx.panel_icon(runs_panel::RUNS, Icon::ListTree);
+            ctx.register_panel(runs_panel::RUNS_BAR, fl!("runs-title"), Slot::Status);
+            ctx.register_command("terminal.runs", fl!("cmd-terminal-runs"));
+        }
         restored
     }
 
@@ -2681,13 +2711,25 @@ impl Extension for TerminalExtension {
     }
 
     fn update(&mut self, message: Message, ctx: &mut Context) -> Task<Message> {
+        // O retrato das execuções chega a cada 1,5 s e não mexe em aba nenhuma.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Message::Runs(runs_panel::RunsMsg::Snapshot(_)) = &message {
+            return self.update_inner(message, ctx);
+        }
         let before = self.layout();
         let task = self.update_inner(message, ctx);
         self.redraw_if_moved(before);
         Task::batch([task, self.after_update(ctx)])
     }
 
-    fn view(&self, _panel: PanelId) -> Element<'_, Message> {
+    fn view(&self, panel: PanelId) -> Element<'_, Message> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        match panel {
+            runs_panel::RUNS => return self.runs_view(),
+            runs_panel::RUNS_BAR => return self.runs_bar_view(),
+            _ => {}
+        }
+        let _ = panel;
         let body: Element<'_, Message> = match self.current() {
             None if self.showing() => self.request_view(),
             // Com chave: cada terminal tem o próprio estado no widget (o tamanho que já avisou ao shell). Sem ela,
@@ -2834,6 +2876,8 @@ impl Extension for TerminalExtension {
         if !self.root.as_os_str().is_empty() {
             subs.push(Subscription::run_with(self.root.clone(), watch_requests));
         }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        subs.push(self.runs_subscription());
         Subscription::batch(subs)
     }
 }
@@ -3337,6 +3381,52 @@ mod tests {
     /// RFC 0024: o terminal vai para uma aba do editor (sai do painel, o painel mostra outro), o nome e o fim dele
     /// chegam à aba, e ele volta ao painel pelo comando. Reabrindo, volta ao editor.
     #[cfg(unix)]
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_runs_panel_sees_what_a_shell_runs_and_stops_it() {
+        use runs_panel::{RUNS, RunsMsg};
+        let root = std::env::temp_dir().join(format!("idetea-runs-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut ext = TerminalExtension::new();
+        let _ = ext.activate(&mut Context::new(&root, None));
+        // Abrir o painel de execuções não sobe um shell (só o do terminal sobe).
+        let _ = ext.on_event(&CoreEvent::PanelShown(RUNS), &mut Context::new(&root, None));
+        assert!(ext.shells.is_empty());
+        let _ = ext.on_event(&CoreEvent::PanelsVisible(vec![RUNS]), &mut Context::new(&root, None));
+        assert!(ext.runs.visible);
+
+        assert!(ext.start(&mut Context::new(&root, None)));
+        ext.shells[0].term.handle(iced_term::Command::ProxyToBackend(iced_term::BackendCommand::Write(b"sleep 37\n".to_vec())));
+        let roots = ext.runs_roots();
+        assert_eq!(roots.len(), 1);
+        let mut sampler = runs::Sampler::default();
+        let mut found = None;
+        for _ in 0..100 {
+            let snap = sampler.sample(&roots, std::process::id(), true);
+            if let Some(r) = snap.groups[0].rows.iter().find(|r| r.cmd == "sleep 37") {
+                found = Some((r.key(), snap.clone()));
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let (key, snap) = found.expect("o sleep aparece no grupo do shell");
+        // Só as linhas da árvore: os shells de outros testes (mesmo pid e mesmos ids) caem no "fora da árvore".
+        assert_eq!(snap.groups[0].rows.iter().filter(|r| r.depth == 0).count(), 1);
+        let _ = ext.update(Message::Runs(RunsMsg::Snapshot(std::sync::Arc::new(snap))), &mut Context::new(&root, None));
+        let _ = ext.update(Message::Runs(RunsMsg::Stop(vec![key])), &mut Context::new(&root, None));
+        let mut gone = false;
+        for _ in 0..100 {
+            if sampler.sample(&roots, std::process::id(), false).find(key).is_none() {
+                gone = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(gone, "o Parar encerrou o sleep");
+        assert!(ext.shells[0].term.shell_pid().is_some_and(tea_core::os::process_alive), "o shell continua");
+        ext.shells.remove(0).forget();
+    }
+
     #[test]
     fn a_terminal_moves_to_the_editor_and_back() {
         use tea_core::Request;

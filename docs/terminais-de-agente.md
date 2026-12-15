@@ -143,6 +143,26 @@ de um agente com quem se conversa por muito tempo. O processo é o mesmo; só mu
 - `Ctrl+L` cola primeiro no agente de uma aba do editor que está à vista (o código de um lado, o agente do outro).
 - Ao reabrir a IDE, cada terminal volta onde estava (`editor` no arquivo das abas).
 
+## O que cada terminal está rodando (painel de execuções)
+
+RFC 0031. Um agente roda comandos por conta própria (a ferramenta de shell dele), sem passar pela IDE. O painel
+*Execuções* (o ícone de árvore, ou *Terminal: execuções*) mostra esses processos, por terminal, na ordem das abas.
+
+- **De onde vem:** a árvore de processos a partir do programa de cada aba. Numa tarefa ou num agente, o script da IDE
+  (`sh -c …` e o subshell do `eval`) não aparece: o cabeçalho do grupo é o comando.
+- **Fora da árvore:** um processo que se desgrudou (`nohup … &`, `setsid`, um daemon) ainda tem no ambiente inicial o
+  `IDETEA_TERMINAL` da aba, e aparece no grupo dela, separado. Se a aba já fechou, aparece em "De terminais
+  fechados". Quem limpa o ambiente (`env -i`) escapa.
+- **Colunas:** comando (completo na dica), tempo desde o início, CPU desde a leitura anterior, memória residente e
+  portas TCP em escuta, que abrem `http://localhost:<porta>` no navegador.
+- **Parar:** SIGTERM no processo e nos filhos dele. Se ainda estiver vivo 3 s depois, o botão vira *Forçar*
+  (SIGKILL). Parar tudo de um terminal ou um processo fora da árvore pergunta antes; o shell ou o agente continua.
+  Para o agente, é como um `Ctrl+C` no comando dele.
+- **Custo:** com o painel na tela, uma leitura a cada 1,5 s. Fechado, só a contagem da barra de status, a cada 5 s, sem
+  CPU, portas nem ambiente. O ambiente de cada processo é lido uma vez. O painel não fala com o pty-host.
+- **Onde funciona:** Linux (`/proc`) e macOS (libproc; sem portas por enquanto). No Windows o painel não existe.
+- **O que não aparece:** o que roda dentro de containers (só o `docker run`) e do outro lado de um `ssh`.
+
 ## Ao reabrir a IDE
 
 RFC 0024, M2. As abas de terminal ficam em `$XDG_STATE_HOME/idetea/terminals/<pasta>-<hash>.toml`, gravado a cada
