@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · IDE TEA</title>
+<meta name="description" content="IDE TEA collects no data: no telemetry, no account, no background network requests.">
+<link rel="alternate" hreflang="en" href="https://idetea.belabs.cloud/privacy.html">
+<link rel="alternate" hreflang="x-default" href="https://idetea.belabs.cloud/privacy.html">
+<link rel="icon" href="img/idetea.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="./"><img src="img/idetea.svg" alt="">IDE TEA</a>
+  <nav class="main">
+    <a href="./">Home</a>
+    <a href="start.html">Getting started</a>
+    <a href="agents.html">Working with agents</a>
+    <a href="features.html">Features</a>
+    <a href="https://github.com/fabiocmazzo/idetea">GitHub</a>
+  </nav>
+  <a class="btn primary small" href="https://github.com/fabiocmazzo/idetea/releases/latest">Download</a>
+</div></header>
+
+<main class="wrap narrow">
+<div class="page-head">
+  <h1>Privacy policy</h1>
+  <p>Effective December 15, 2026. Applies to IDE TEA on every platform and from every source, including the
+    Microsoft Store.</p>
+</div>
+
+<section id="summary">
+  <h2>In short</h2>
+  <p><strong>IDE TEA does not collect, store on our side, or share any personal data.</strong> It runs entirely on
+    your computer. It has no telemetry, no analytics, no crash reporting, no usage tracking, no advertising, and it
+    needs no account, login or license key.</p>
+</section>
+
+<section id="network">
+  <h2>When IDE TEA uses the network</h2>
+  <p>IDE TEA makes no network request on its own: no background connections and no automatic update checks. It
+    goes online only when you start something that needs it, and then it talks only to the service you chose:</p>
+  <ul>
+    <li><strong>Git:</strong> fetch, pull, push and clone go to the Git servers configured in your repository.</li>
+    <li><strong>Agent skills:</strong> <code>idetea skills</code> clones the Git repository you name.</li>
+    <li><strong>Links:</strong> opening a web link hands it to your default browser.</li>
+    <li><strong>Programs you run:</strong> language servers, debuggers, coding agents (such as Claude Code or Codex)
+      and any command you run in the built-in terminal are separate programs you installed. What they send, and to
+      whom, is governed by their own privacy policies, not this one.</li>
+  </ul>
+</section>
+
+<section id="local">
+  <h2>What stays on your computer</h2>
+  <p>To work, IDE TEA keeps some files locally. None of them is sent anywhere by IDE TEA, and you can delete them at
+    any time:</p>
+  <ul>
+    <li>your settings (for example <code>~/.config/idetea/config.toml</code>, or the equivalent folder on macOS and
+      Windows) and the project settings in <code>.idetea/</code>;</li>
+    <li>copies of unsaved tabs, used to recover your work after a crash, removed when you quit normally;</li>
+    <li>the history of questions answered in the Interfaces panel, in <code>.idetea/history/</code> inside the
+      project;</li>
+    <li>the list of terminals to reopen. The text shown in terminals is kept only if you turn on
+      <code>[terminal] keep_scrollback</code>; it is off by default.</li>
+  </ul>
+</section>
+
+<section id="store">
+  <h2>App stores and downloads</h2>
+  <p>If you install IDE TEA from the Microsoft Store or download it from GitHub, those services may collect data
+    under their own privacy statements (for example the
+    <a href="https://privacy.microsoft.com/privacystatement">Microsoft Privacy Statement</a> and the
+    <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub General
+    Privacy Statement</a>). IDE TEA itself receives none of that data.</p>
+</section>
+
+<section id="children">
+  <h2>Children</h2>
+  <p>Since IDE TEA collects no personal data, it collects none from children either.</p>
+</section>
+
+<section id="changes">
+  <h2>Changes and contact</h2>
+  <p>IDE TEA is open source under the Apache 2.0 license, so you can check all of the above in the
+    <a href="https://github.com/fabiocmazzo/idetea">source code</a>. If this policy changes, the new version will be
+    published on this page with a new effective date, and its history is in the repository. For questions, open an
+    issue at <a href="https://github.com/fabiocmazzo/idetea/issues">github.com/fabiocmazzo/idetea/issues</a>.</p>
+</section>
+</main>
+
+<footer><div class="wrap">
+  <span>IDE TEA · Apache 2.0 · made with <a href="https://github.com/iced-rs/iced">iced</a></span>
+  <span><a href="https://github.com/fabiocmazzo/idetea/issues">Report a bug</a> ·
+    <a href="https://github.com/fabiocmazzo/idetea">GitHub</a> ·
+    <a href="https://codeberg.org/fabiocmazzo/idetea">Codeberg</a></span>
+</div></footer>
+</body>
+</html>
