@@ -17,7 +17,7 @@ const EVENTS: &[(&str, &str, &str, &str, &str)] = &[
         "PreToolUse",
         "*",
         "idetea mascot working",
-        r#"idetea mascot working --text "${TOOL_NAME:-$(sed -n 's/.*"tool_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')}"#,
+        r#"idetea mascot working --text "${TOOL_NAME:-$(sed -n 's/.*"tool_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')}""#,
     ),
     // O motivo de cada comando no painel de execuções (RFC 0031): só faz algo numa aba da IDE.
     ("PreToolUse", "PreToolUse (Bash)", "Bash", "idetea hook pre-tool-use", "idetea hook pre-tool-use"),
@@ -25,9 +25,18 @@ const EVENTS: &[(&str, &str, &str, &str, &str)] = &[
     ("Stop", "Stop", "*", "idetea mascot celebrating", "idetea mascot celebrating --ttl 5"),
 ];
 
+/// Comandos que versões antigas instalaram quebrados, e o que os substitui. Até a 0.27.0 o `PreToolUse` saía sem a
+/// aspa do fim: o `sh` sai com 2, e o Claude Code entende 2 como "bloqueie a ferramenta" (todas ficavam bloqueadas).
+const BROKEN: &[(&str, &str)] = &[(
+    r#"idetea mascot working --text "${TOOL_NAME:-$(sed -n 's/.*"tool_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')}"#,
+    EVENTS[0].4,
+)];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HookChange {
     Added,
+    /// Um comando quebrado de uma versão antiga foi trocado pelo certo.
+    Fixed,
     Present,
     Skipped,
 }
@@ -58,7 +67,7 @@ pub fn plan(root: &Path, existing: Option<&str>) -> Result<HookEdit, String> {
     let mut changed = false;
     for (event, label, matcher, marker, command) in EVENTS {
         let change = ensure_event(root_val.as_object_mut().expect("objeto"), event, matcher, marker, command);
-        changed |= change == HookChange::Added;
+        changed |= matches!(change, HookChange::Added | HookChange::Fixed);
         events.push((*label, change));
     }
     let text = changed.then(|| serde_json::to_string_pretty(&root_val).unwrap_or_default() + "\n");
@@ -76,6 +85,9 @@ fn ensure_event(root: &mut Map<String, Value>, event: &str, matcher: &str, marke
     let Some(list) = entry.as_array_mut() else {
         return HookChange::Skipped;
     };
+    if fix_broken(list) {
+        return HookChange::Fixed;
+    }
     if list_has_marker(list, marker) {
         return HookChange::Present;
     }
@@ -84,6 +96,25 @@ fn ensure_event(root: &mut Map<String, Value>, event: &str, matcher: &str, marke
         "hooks": [{ "type": "command", "command": command }]
     }));
     HookChange::Added
+}
+
+/// Troca, na lista de um evento, os comandos de [`BROKEN`] pelos certos.
+fn fix_broken(list: &mut [Value]) -> bool {
+    let mut fixed = false;
+    for item in list.iter_mut() {
+        let commands: Vec<&mut Value> = if item.get("hooks").is_some_and(Value::is_array) {
+            item["hooks"].as_array_mut().into_iter().flatten().filter_map(|h| h.get_mut("command")).collect()
+        } else {
+            item.get_mut("command").into_iter().collect()
+        };
+        for c in commands {
+            if let Some((_, good)) = BROKEN.iter().find(|(bad, _)| c.as_str() == Some(*bad)) {
+                *c = Value::String((*good).to_string());
+                fixed = true;
+            }
+        }
+    }
+    fixed
 }
 
 fn list_has_marker(list: &[Value], marker: &str) -> bool {
@@ -111,6 +142,8 @@ pub fn apply(root: &Path, dry_run: bool) -> Result<Vec<String>, String> {
             HookChange::Added if dry_run => fl!("mascot-hooks-would-add", event = (*event).to_string()),
             HookChange::Added => fl!("mascot-hooks-added", event = (*event).to_string()),
             HookChange::Present => fl!("mascot-hooks-present", event = (*event).to_string()),
+            HookChange::Fixed if dry_run => fl!("mascot-hooks-would-fix", event = (*event).to_string()),
+            HookChange::Fixed => fl!("mascot-hooks-fixed", event = (*event).to_string()),
             HookChange::Skipped => fl!("mascot-hooks-skipped", event = (*event).to_string()),
         };
         lines.push(line);
@@ -134,6 +167,30 @@ pub fn apply(root: &Path, dry_run: bool) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cada comando instalado roda num `sh` sem erro de sintaxe (um erro sai com 2, que bloqueia a ferramenta).
+    #[cfg(unix)]
+    #[test]
+    fn every_hook_command_is_valid_shell() {
+        for (event, _, _, _, command) in EVENTS {
+            let out = std::process::Command::new("sh").arg("-n").arg("-c").arg(command).output().unwrap();
+            assert!(out.status.success(), "{event}: {}", String::from_utf8_lossy(&out.stderr));
+        }
+        // O pedaço que lê o nome da ferramenta da entrada do hook.
+        let probe = EVENTS[0].4.replace("idetea mascot working --text", "printf %s");
+        let mut child = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&probe)
+            .env_remove("TOOL_NAME")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(child.stdin.as_mut().unwrap(), br#"{"tool_name":"Bash","tool_input":{}}"#).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "Bash");
+    }
 
     #[test]
     fn merge_is_idempotent_and_keeps_other_hooks() {
@@ -175,6 +232,18 @@ mod tests {
         let text = kept.text.as_ref().unwrap();
         assert!(text.contains("custom"), "não duplica nem troca o comando que a pessoa escreveu");
         assert_eq!(text.matches("idetea mascot working").count(), 1);
+
+        // O comando quebrado das versões antigas (sem a aspa do fim) é trocado; o resto do arquivo fica.
+        let old = serde_json::json!({"hooks": {"PreToolUse": [
+            {"matcher": "*", "hooks": [{"type": "command", "command": BROKEN[0].0}]},
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo oi"}]}
+        ]}});
+        let repaired = plan(root, Some(&old.to_string())).unwrap();
+        assert_eq!(repaired.events[0], ("PreToolUse", HookChange::Fixed));
+        let v: Value = serde_json::from_str(repaired.text.as_ref().unwrap()).unwrap();
+        assert_eq!(v["hooks"]["PreToolUse"][0]["hooks"][0]["command"], EVENTS[0].4);
+        assert_eq!(v["hooks"]["PreToolUse"][1]["hooks"][0]["command"], "echo oi");
+        assert!(plan(root, repaired.text.as_deref()).unwrap().text.is_none(), "consertado uma vez só");
 
         let bad = plan(root, Some("{"));
         assert!(bad.is_err());
