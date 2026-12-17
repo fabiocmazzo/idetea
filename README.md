@@ -157,7 +157,9 @@ cd idetea-${VERSION}-aarch64-macos
 
 There is no Intel Mac build yet.
 
-**Windows (x86_64).** Download and run
+**Windows (x86_64).**
+The simplest way is the [Microsoft Store](https://apps.microsoft.com/detail/9nt6zpn5mhdh), signed and with automatic updates. Without the Store:
+Download and run
 [IDE_TEA-0.26.1-x86_64-setup.exe](https://github.com/fabiocmazzo/idetea/releases/download/v0.26.1/IDE_TEA-0.26.1-x86_64-setup.exe),
 or unpack the portable
 [idetea-0.26.1-x86_64-windows.zip](https://github.com/fabiocmazzo/idetea/releases/download/v0.26.1/idetea-0.26.1-x86_64-windows.zip)
@@ -184,6 +186,7 @@ you use (rust-analyzer, clangd, pyright, typescript-language-server, gopls, lua-
 The Windows installer is not code-signed yet, so SmartScreen may warn the first time it runs. This program will not
 transfer any information to other networked systems unless specifically requested by the user. See
 [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md).
+The Microsoft Store version is signed and does not show this warning.
 
 ## Quick start
 

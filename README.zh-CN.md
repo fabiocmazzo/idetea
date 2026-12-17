@@ -141,7 +141,9 @@ cd idetea-${VERSION}-aarch64-macos
 
 目前还没有Intel Mac的包。
 
-**Windows (x86_64).** 下载并运行
+**Windows (x86_64).**
+最简单的方式是 [Microsoft Store](https://apps.microsoft.com/detail/9nt6zpn5mhdh)（已签名，自动更新）。不使用 Store 时：
+下载并运行
 [IDE_TEA-0.26.1-x86_64-setup.exe](https://github.com/fabiocmazzo/idetea/releases/download/v0.26.1/IDE_TEA-0.26.1-x86_64-setup.exe)，
 或解压便携版
 [idetea-0.26.1-x86_64-windows.zip](https://github.com/fabiocmazzo/idetea/releases/download/v0.26.1/idetea-0.26.1-x86_64-windows.zip)
@@ -165,6 +167,7 @@ idetea --install-desktop   # 可选：应用菜单项和图标
 ## 代码签名与隐私
 
 Windows安装程序还没有代码签名，首次运行时SmartScreen可能会发出警告。除非用户明确要求，本程序不会向其他联网系统传输任何信息。见[`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md)。
+Microsoft Store 版本已签名，不会出现此警告。
 
 ## 快速开始
 

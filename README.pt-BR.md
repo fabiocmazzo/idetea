@@ -156,7 +156,9 @@ cd idetea-${VERSION}-aarch64-macos
 
 Ainda não há pacote para Mac com Intel.
 
-**Windows (x86_64).** Baixe e execute o
+**Windows (x86_64).**
+O jeito mais simples é a [Microsoft Store](https://apps.microsoft.com/detail/9nt6zpn5mhdh), com assinatura e atualização automática. Sem a Store:
+Baixe e execute o
 [IDE_TEA-0.26.1-x86_64-setup.exe](https://github.com/fabiocmazzo/idetea/releases/download/v0.26.1/IDE_TEA-0.26.1-x86_64-setup.exe),
 ou descompacte o
 [idetea-0.26.1-x86_64-windows.zip](https://github.com/fabiocmazzo/idetea/releases/download/v0.26.1/idetea-0.26.1-x86_64-windows.zip)
@@ -184,6 +186,7 @@ zls, `zx lsp`, `hare-lsp` para Hare e `moon lsp` para MoonBit já vêm configura
 O instalador do Windows ainda não tem assinatura de código, então o SmartScreen pode avisar na primeira execução. Este
 programa não transfere nenhuma informação para sistemas externos sem solicitação explícita do usuário. Consulte
 [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md).
+A versão da Microsoft Store é assinada e não mostra esse aviso.
 
 ## Começando
 

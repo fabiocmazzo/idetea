@@ -158,7 +158,9 @@ cd idetea-${VERSION}-aarch64-macos
 
 Non c'è ancora un pacchetto per i Mac Intel.
 
-**Windows (x86_64).** Scarica ed esegui
+**Windows (x86_64).**
+Il modo più semplice è il [Microsoft Store](https://apps.microsoft.com/detail/9nt6zpn5mhdh), firmato e con aggiornamenti automatici. Senza lo Store:
+Scarica ed esegui
 [IDE_TEA-0.26.1-x86_64-setup.exe](https://github.com/fabiocmazzo/idetea/releases/download/v0.26.1/IDE_TEA-0.26.1-x86_64-setup.exe),
 oppure decomprimi lo
 [idetea-0.26.1-x86_64-windows.zip](https://github.com/fabiocmazzo/idetea/releases/download/v0.26.1/idetea-0.26.1-x86_64-windows.zip)
@@ -185,6 +187,7 @@ che usi (rust-analyzer, clangd, pyright, typescript-language-server, gopls, lua-
 L'installer per Windows non ha ancora la firma del codice, quindi SmartScreen può mostrare un avviso al primo avvio.
 Questo programma non trasferisce informazioni ad altri sistemi in rete, se non su richiesta esplicita di chi lo usa.
 Vedi [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md).
+La versione del Microsoft Store è firmata e non mostra questo avviso.
 
 ## Per iniziare
 

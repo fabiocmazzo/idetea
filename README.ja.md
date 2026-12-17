@@ -148,6 +148,8 @@ cd idetea-${VERSION}-aarch64-macos
 Intel Mac 向けのビルドはまだありません。
 
 **Windows (x86_64).**
+いちばん簡単なのは [Microsoft Store](https://apps.microsoft.com/detail/9nt6zpn5mhdh) です（署名済み、自動更新）。Store を使わない場合:
+
 [IDE_TEA-0.26.1-x86_64-setup.exe](https://github.com/fabiocmazzo/idetea/releases/download/v0.26.1/IDE_TEA-0.26.1-x86_64-setup.exe)
 をダウンロードして実行するか、ポータブルな
 [idetea-0.26.1-x86_64-windows.zip](https://github.com/fabiocmazzo/idetea/releases/download/v0.26.1/idetea-0.26.1-x86_64-windows.zip)
@@ -172,6 +174,7 @@ idetea --install-desktop   # 任意: アプリ メニューの項目とアイコ
 
 Windows インストーラーにはまだコード署名がないため、初回実行時に SmartScreen が警告を出すことがあります。このプログラムは、利用者が明示的に要求しない限り、情報を他のネットワーク上のシステムへ転送しません。
 [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md) を参照してください。
+Microsoft Store 版は署名済みで、この警告は出ません。
 
 ## クイック スタート
 
