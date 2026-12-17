@@ -114,13 +114,13 @@
 ## 安装
 
 **Linux、macOS和Windows，下载就能跑。**当前版本是
-[v0.26.1](https://github.com/fabiocmazzo/idetea/releases/tag/v0.26.1)。
+[v0.27.0](https://github.com/fabiocmazzo/idetea/releases/tag/v0.27.0)。
 该页的`SHA256SUMS`里是校验和。有更新版本时请改`VERSION`，或到[Releases](https://github.com/fabiocmazzo/idetea/releases)里选文件。
 
 **Linux (x86_64).** 解压并运行`install.sh`。它会把`idetea`放到`~/.local/bin`，并加入应用菜单：
 
 ```sh
-VERSION=0.26.1
+VERSION=0.27.0
 curl -fsSL -O "https://github.com/fabiocmazzo/idetea/releases/download/v${VERSION}/idetea-${VERSION}-x86_64-linux.tar.gz"
 tar -xzf idetea-${VERSION}-x86_64-linux.tar.gz
 cd idetea-${VERSION}-x86_64-linux
@@ -132,7 +132,7 @@ ARM请改用`idetea-${VERSION}-aarch64-linux.tar.gz`。如果更想要单个文�
 **macOS (Apple Silicon).** 压缩包里有`IDE TEA.app`：
 
 ```sh
-VERSION=0.26.1
+VERSION=0.27.0
 curl -fsSL -O "https://github.com/fabiocmazzo/idetea/releases/download/v${VERSION}/idetea-${VERSION}-aarch64-macos.tar.gz"
 tar -xzf idetea-${VERSION}-aarch64-macos.tar.gz
 cd idetea-${VERSION}-aarch64-macos
@@ -144,13 +144,13 @@ cd idetea-${VERSION}-aarch64-macos
 **Windows (x86_64).**
 最简单的方式是 [Microsoft Store](https://apps.microsoft.com/detail/9nt6zpn5mhdh)（已签名，自动更新）。不使用 Store 时：
 下载并运行
-[IDE_TEA-0.26.1-x86_64-setup.exe](https://github.com/fabiocmazzo/idetea/releases/download/v0.26.1/IDE_TEA-0.26.1-x86_64-setup.exe)，
+[IDE_TEA-0.27.0-x86_64-setup.exe](https://github.com/fabiocmazzo/idetea/releases/download/v0.27.0/IDE_TEA-0.27.0-x86_64-setup.exe)，
 或解压便携版
-[idetea-0.26.1-x86_64-windows.zip](https://github.com/fabiocmazzo/idetea/releases/download/v0.26.1/idetea-0.26.1-x86_64-windows.zip)
+[idetea-0.27.0-x86_64-windows.zip](https://github.com/fabiocmazzo/idetea/releases/download/v0.27.0/idetea-0.27.0-x86_64-windows.zip)
 （里面是`idetea.exe`）。在PowerShell中：
 
 ```powershell
-$Version = "0.26.1"
+$Version = "0.27.0"
 Invoke-WebRequest -Uri "https://github.com/fabiocmazzo/idetea/releases/download/v$Version/IDE_TEA-$Version-x86_64-setup.exe" -OutFile "IDE_TEA-$Version-x86_64-setup.exe"
 Start-Process ".\IDE_TEA-$Version-x86_64-setup.exe"
 ```
