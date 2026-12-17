@@ -183,7 +183,7 @@ Aprovadas no painel em 2026-12-15:
 
 ## Andamento
 
-**Implementada em 2026-12-15** (branch `feat/painel-execucoes`), com as etapas 1 a 5:
+**Implementada em 2026-12-15** e publicada na 0.26.1, com as etapas 1 a 5:
 
 - `tea_core::procs`: lista os processos do usuário (`/proc` no Linux; `proc_listallpids`, `proc_pidinfo` e
   `KERN_PROCARGS2` no macOS), lê uma variável do ambiente inicial, as portas TCP em escuta (só Linux) e manda sinais.
@@ -194,4 +194,13 @@ Aprovadas no painel em 2026-12-15:
 - Diferenças do texto acima: as portas no macOS ficaram para depois (o `libc` não traz o `socket_fdinfo`); o ícone
   é o de árvore (`ListTree`), porque os glifos `pulse` e `server-process` da fonte não estão mapeados no código.
 
-Ficou para depois: portas no macOS, a descrição de cada comando pelos hooks do agente, subreaper, cgroup e Windows.
+**A descrição de cada comando (2026-12-16).** O `idetea mascot setup-hooks` instala também um `PreToolUse` com
+`matcher: "Bash"` que chama `idetea hook pre-tool-use`. Ele lê a entrada do hook e, numa aba da IDE, grava o comando
+e a `description` da chamada em `.idetea/terminals/commands/<valor>-<tool_use_id>.json` (`tab_commands.rs`). O hook
+roda antes do processo nascer e não sabe o pid; o painel liga a nota ao processo pelo texto: o Claude Code roda cada
+comando num `zsh -c … eval '<comando>' …`, então a linha de comando do shell contém o comando entre aspas simples
+(com `'` escrito `'"'"'`). Cada nota casa com o primeiro processo da aba, na ordem da árvore, que nasceu depois dela
+(com 2 s de folga) e traz o comando; a linha mostra a descrição e o comando do agente no lugar do embrulho. A nota é
+apagada quando o processo some ou depois de 10 minutos sem casar (o comando pode esperar a permissão).
+
+Ficou para depois: portas no macOS, subreaper, cgroup e Windows.

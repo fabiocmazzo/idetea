@@ -9,9 +9,12 @@
 //! o que precisa entre uma leitura e outra (a CPU anterior, o ambiente de cada processo, lido uma vez).
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 use tea_core::procs::{self, Proc};
+
+use crate::tab_commands::{self, Note};
 
 /// Um terminal da IDE, como o painel o vê.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -40,6 +43,9 @@ pub struct Row {
     pub cpu: Option<f32>,
     pub rss: u64,
     pub ports: Vec<u16>,
+    /// O que o agente disse ao pedir este comando (hook `PreToolUse`, ver [`crate::tab_commands`]); com ela, `cmd`
+    /// é o comando do agente, não a linha do shell que o embrulha.
+    pub about: Option<String>,
 }
 
 impl Row {
@@ -77,6 +83,8 @@ pub struct Snapshot {
     pub count: usize,
     /// Com CPU, portas e o "fora da árvore" lidos (o painel na tela); sem, só a contagem pela árvore.
     pub detail: bool,
+    /// As notas dos agentes que casaram com um processo nesta leitura.
+    pub notes_used: Vec<PathBuf>,
 }
 
 impl Snapshot {
@@ -107,6 +115,8 @@ pub struct Extra<'a> {
     /// O `IDETEA_TERMINAL` do processo (`None` sem ler o ambiente).
     pub hook: &'a mut dyn FnMut(&Proc) -> Option<String>,
     pub ports: &'a HashMap<u32, Vec<u16>>,
+    /// As notas dos agentes (o motivo de cada comando), as mais antigas primeiro.
+    pub notes: &'a [Note],
 }
 
 /// Monta o retrato. `ide` é o pid desta IDE: um valor de `IDETEA_TERMINAL` com ele e sem terminal aberto é de um
@@ -131,6 +141,7 @@ pub fn build(roots: &[Root], ide: u32, list: &[Proc], extra: Extra) -> Snapshot 
         cpu: (extra.cpu)(p),
         rss: p.rss,
         ports: extra.ports.get(&p.pid).cloned().unwrap_or_default(),
+        about: None,
     };
 
     let mut in_tree: HashSet<u32> = HashSet::new();
@@ -191,8 +202,26 @@ pub fn build(roots: &[Root], ide: u32, list: &[Proc], extra: Extra) -> Snapshot 
         }
     }
     groups.extend(closed);
+    let mut notes_used = Vec::new();
+    for (root, g) in roots.iter().zip(groups.iter_mut()) {
+        for note in extra.notes.iter().filter(|n| n.value == root.hook) {
+            if let Some(r) = g.rows.iter_mut().chain(g.outside.iter_mut()).find(|r| r.about.is_none() && note_fits(note, r)) {
+                r.cmd = note.command.trim().to_string();
+                r.about = Some(note.description.clone().unwrap_or_default());
+                notes_used.push(note.path.clone());
+            }
+        }
+    }
     let count = groups.iter().map(|g| g.tops().len()).sum();
-    Snapshot { groups, count, detail: false }
+    Snapshot { groups, count, detail: false, notes_used }
+}
+
+/// O hook roda antes do processo nascer: um processo mais velho que a nota não é dela (a folga cobre relógios com
+/// resolução diferente).
+const NOTE_SLACK: Duration = Duration::from_secs(2);
+
+fn note_fits(note: &Note, r: &Row) -> bool {
+    r.started + NOTE_SLACK >= note.at && tab_commands::in_cmdline(&r.cmd, &note.command)
 }
 
 fn mark(p: &Proc, children: &HashMap<u32, Vec<&Proc>>, seen: &mut HashSet<u32>) {
@@ -236,9 +265,21 @@ pub struct Sampler {
     last: HashMap<(u32, SystemTime), (Duration, Instant)>,
     /// O `IDETEA_TERMINAL` de cada processo (o ambiente inicial não muda: lido uma vez).
     hooks: HashMap<(u32, SystemTime), Option<String>>,
+    /// A raiz do projeto, de onde lê as notas dos agentes (`None`: sem notas).
+    notes_root: Option<PathBuf>,
+    /// As notas que já casaram com um processo: quando ele some, a nota é apagada.
+    notes_seen: HashSet<PathBuf>,
 }
 
+/// Uma nota que nunca casou é apagada depois disto (o comando pode esperar a sua permissão antes de nascer).
+const NOTE_UNUSED: Duration = Duration::from_secs(600);
+
 impl Sampler {
+    /// Lê também as notas dos agentes em `root` (ver [`crate::tab_commands`]).
+    pub fn with_notes(root: PathBuf) -> Self {
+        Self { notes_root: Some(root), ..Self::default() }
+    }
+
     pub fn sample(&mut self, roots: &[Root], ide: u32, detail: bool) -> Snapshot {
         let list = procs::list();
         let at = Instant::now();
@@ -266,12 +307,35 @@ impl Sampler {
         };
         let mut no_hook = |_: &Proc| None;
         let hook: &mut dyn FnMut(&Proc) -> Option<String> = if detail { &mut hook } else { &mut no_hook };
-        let mut snap = build(roots, ide, &list, Extra { now, cpu: &cpu, hook, ports: &ports });
+        let notes = self.notes_root.as_deref().map(tab_commands::read).unwrap_or_default();
+        let mut snap = build(roots, ide, &list, Extra { now, cpu: &cpu, hook, ports: &ports, notes: &notes });
         snap.detail = detail;
+        self.tidy_notes(&notes, &snap.notes_used, roots, ide, now);
         let alive: HashSet<(u32, SystemTime)> = list.iter().map(|p| (p.pid, p.started)).collect();
         self.hooks.retain(|k, _| alive.contains(k));
         self.last = list.iter().map(|p| ((p.pid, p.started), (p.cpu, at))).collect();
         snap
+    }
+}
+
+impl Sampler {
+    /// Apaga as notas desta IDE (ou de uma que já fechou) cujo processo terminou, ou que nunca casaram.
+    fn tidy_notes(&mut self, notes: &[Note], used: &[PathBuf], roots: &[Root], ide: u32, now: SystemTime) {
+        let used: HashSet<&PathBuf> = used.iter().collect();
+        let ours = |value: &str| {
+            roots.iter().any(|r| r.hook == value)
+                || crate::tab_hooks::owner_and_id(value).is_some_and(|(owner, _)| owner == ide || !crate::agents::alive(owner))
+        };
+        for n in notes {
+            if used.contains(&n.path) || !ours(&n.value) {
+                continue;
+            }
+            if self.notes_seen.contains(&n.path) || now.duration_since(n.at).unwrap_or_default() > NOTE_UNUSED {
+                let _ = std::fs::remove_file(&n.path);
+            }
+        }
+        self.notes_seen.retain(|p| p.exists());
+        self.notes_seen.extend(used.into_iter().cloned());
     }
 }
 
@@ -316,11 +380,44 @@ mod tests {
         let env: HashMap<u32, String> = env.iter().map(|(p, v)| (*p, v.to_string())).collect();
         let mut hook = |p: &Proc| env.get(&p.pid).cloned();
         let ports = HashMap::from([(30, vec![5173])]);
-        build(roots, 1, list, Extra { now: UNIX_EPOCH + Duration::from_secs(100), cpu: &|_| None, hook: &mut hook, ports: &ports })
+        build(roots, 1, list, Extra { now: UNIX_EPOCH + Duration::from_secs(100), cpu: &|_| None, hook: &mut hook, ports: &ports, notes: &[] })
     }
 
     fn root(term: u64, pid: u32, wrapped: bool) -> Root {
         Root { term, pid, hook: format!("1-{term}"), wrapped }
+    }
+
+    #[test]
+    fn an_agents_note_names_its_shell() {
+        let wrapper = "zsh -c source snap.sh && eval 'cargo test -p x' && pwd -P";
+        let list = [p(10, 1, "claude", 300), p(20, 10, wrapper, 5), p(21, 20, "cargo test -p x", 100), p(22, 10, "zsh -c eval 'ls'", 1)];
+        let note = |name: &str, value: &str, command: &str, about: Option<&str>, at: u64| Note {
+            path: PathBuf::from(name),
+            value: value.into(),
+            command: command.into(),
+            description: about.map(str::to_string),
+            at: UNIX_EPOCH + Duration::from_secs(at),
+        };
+        let notes = [
+            note("a", "1-7", "cargo test -p x", Some("Run the tests"), 19),
+            // Escrita depois de o processo nascer: não é dele.
+            note("b", "1-7", "ls", Some("List"), 40),
+            // De outra aba.
+            note("c", "1-8", "cargo test -p x", Some("Other tab"), 19),
+        ];
+        let mut hook = |_: &Proc| None;
+        let s = build(&[root(7, 10, true)], 1, &list, Extra {
+            now: UNIX_EPOCH + Duration::from_secs(100),
+            cpu: &|_| None,
+            hook: &mut hook,
+            ports: &HashMap::new(),
+            notes: &notes,
+        });
+        let rows = &s.groups[0].rows;
+        assert_eq!((rows[0].pid, rows[0].cmd.as_str(), rows[0].about.as_deref()), (20, "cargo test -p x", Some("Run the tests")));
+        assert_eq!(rows[1].about, None, "a nota casa com um processo só: o de cima");
+        assert_eq!(rows[2].about, None);
+        assert_eq!(s.notes_used, vec![PathBuf::from("a")]);
     }
 
     #[test]

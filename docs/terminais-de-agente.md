@@ -160,6 +160,14 @@ RFC 0031. Um agente roda comandos por conta própria (a ferramenta de shell dele
   Para o agente, é como um `Ctrl+C` no comando dele.
 - **Custo:** com o painel na tela, uma leitura a cada 1,5 s. Fechado, só a contagem da barra de status, a cada 5 s, sem
   CPU, portas nem ambiente. O ambiente de cada processo é lido uma vez. O painel não fala com o pty-host.
+- **O motivo de cada comando:** com os hooks do `idetea mascot setup-hooks`, o Claude Code chama
+  `idetea hook pre-tool-use` antes de cada comando da ferramenta Bash. Numa aba da IDE, ele grava o comando e a
+  descrição curta que o agente deu em `.idetea/terminals/commands/<valor>-<id da chamada>.json`
+  (`{"format": "idetea-terminal-command", "version": 1, "command": "…", "description": "…", "at_ms": …}`). O painel
+  acha o processo pelo texto (o shell que o agente abre leva o comando na linha de comando, às vezes entre aspas
+  simples) e mostra a descrição, com o comando do agente ao lado no lugar da linha do shell. A nota é apagada quando
+  o processo termina, ou depois de 10 minutos sem processo. Outro agente pode gravar o mesmo arquivo. Sem casar,
+  a linha fica como antes.
 - **Onde funciona:** Linux (`/proc`) e macOS (libproc; sem portas por enquanto). No Windows o painel não existe.
 - **O que não aparece:** o que roda dentro de containers (só o `docker run`) e do outro lado de um `ssh`.
 

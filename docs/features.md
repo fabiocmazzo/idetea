@@ -116,7 +116,8 @@ The full list, for the technical reader. For the short version, see the [README]
   included: the process tree with command, time, CPU, memory and listening ports (a port opens in the browser).
   Processes that left the tree (`nohup`, `setsid`) still show, found by the tab's `IDETEA_TERMINAL`. *Stop* sends
   SIGTERM and becomes *Force* if the process is still there 3 s later; stopping a whole terminal or a process outside
-  the tree asks first. The status bar counts the runs. Linux and macOS (ports: Linux only).
+  the tree asks first. With the hooks from `idetea mascot setup-hooks`, each Claude Code command shows the short
+  description the agent gave it. The status bar counts the runs. Linux and macOS (ports: Linux only).
 - Find in the terminal (the magnifier, or *Terminal: find*): plain text, newest match first.
 - `[terminal] scrollback` sets how many lines each tab keeps (10000 by default).
 - `Ctrl+click` (`Cmd+click` on macOS) follows what the terminal shows. A file path (`src/main.rs:42:5`, rustc's

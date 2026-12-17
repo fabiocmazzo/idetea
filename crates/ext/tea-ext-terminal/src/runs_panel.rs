@@ -52,6 +52,7 @@ pub struct RunsState {
 /// O que a thread de leitura precisa; mudar recomeça a thread.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Watch {
+    root: std::path::PathBuf,
     roots: Vec<Root>,
     ide: u32,
     detail: bool,
@@ -83,7 +84,7 @@ impl TerminalExtension {
         if roots.is_empty() && !self.runs.visible {
             return Subscription::none();
         }
-        Subscription::run_with(Watch { roots, ide: std::process::id(), detail: self.runs.visible }, watch)
+        Subscription::run_with(Watch { root: self.root.clone(), roots, ide: std::process::id(), detail: self.runs.visible }, watch)
     }
 
     pub(crate) fn runs_update(&mut self, message: RunsMsg, ctx: &mut Context) -> Task<Message> {
@@ -218,8 +219,18 @@ impl TerminalExtension {
 
     fn runs_row<'a>(&'a self, r: &'a Row, outside: bool) -> Element<'a, Message> {
         let indent = Space::new().width(18.0 + r.depth as f32 * 14.0);
+        let label: Element<'_, Message> = match r.about.as_deref().filter(|a| !a.is_empty()) {
+            // O motivo que o agente deu, e o comando ao lado, mais apagado.
+            Some(about) => row![
+                text(short(about, 70)).size(12),
+                text(short(&r.cmd, 60)).size(12).font(iced::Font::MONOSPACE).style(text::secondary),
+            ]
+            .spacing(8)
+            .into(),
+            None => text(short(&r.cmd, 90)).size(12).font(iced::Font::MONOSPACE).into(),
+        };
         let cmd = tooltip(
-            text(short(&r.cmd, 90)).size(12).font(iced::Font::MONOSPACE),
+            label,
             container(text(r.cmd.clone()).size(12)).padding([3, 8]).max_width(700).style(container::rounded_box),
             tooltip::Position::Bottom,
         );
@@ -278,7 +289,7 @@ fn watch(w: &Watch) -> mpsc::UnboundedReceiver<Message> {
     let (tx, rx) = mpsc::unbounded();
     let w = w.clone();
     std::thread::spawn(move || {
-        let mut sampler = runs::Sampler::default();
+        let mut sampler = runs::Sampler::with_notes(w.root.clone());
         let mut last_count = None;
         let every = if w.detail { DETAIL_EVERY } else { COUNT_EVERY };
         loop {

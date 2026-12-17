@@ -118,12 +118,13 @@ L'elenco completo, per chi vuole il dettaglio tecnico. Per la versione breve, ve
   Chiudere la scheda termina il terminale (un agente in esecuzione chiede prima). Il launcher elenca ogni agente
   anche "nell'editor"; `[agents] open_in = "editor"` lo rende la scelta predefinita. Alla riapertura dell'IDE i
   terminali tornano dov'erano.
-- Il pannello *Esecuzioni* (l'icona ad albero, o *Terminale: esecuzioni*) mostra cosa esegue ogni terminale,
-  compresi i comandi di un agente: l'albero dei processi con comando, tempo, CPU, memoria e porte in ascolto (una
-  porta si apre nel browser). I processi usciti dall'albero (`nohup`, `setsid`) compaiono comunque, trovati tramite
+- Il pannello *Esecuzioni* (l'icona ad albero, o *Terminale: esecuzioni*) mostra cosa esegue ogni terminale, compresi
+  i comandi di un agente: l'albero dei processi con comando, tempo, CPU, memoria e porte in ascolto (una porta si apre
+  nel browser). I processi usciti dall'albero (`nohup`, `setsid`) compaiono comunque, trovati tramite
   l'`IDETEA_TERMINAL` della scheda. *Ferma* invia SIGTERM e diventa *Forza* se il processo c'è ancora dopo 3 s;
-  fermare un intero terminale o un processo fuori dall'albero chiede prima. La barra di stato conta le esecuzioni.
-  Linux e macOS (porte: solo Linux).
+  fermare un intero terminale o un processo fuori dall'albero chiede prima. Con gli hook di `idetea mascot
+  setup-hooks`, ogni comando di Claude Code mostra la breve descrizione che l'agente gli ha dato. La barra di stato
+  conta le esecuzioni. Linux e macOS (porte: solo Linux).
 - Ricerca nel terminale (la lente, o *Terminale: cerca*): testo semplice, il risultato più recente per primo.
 - `[terminal] scrollback` stabilisce quante righe tiene ogni scheda (10000 per impostazione predefinita).
 - `Ctrl+clic` (`Cmd+clic` su macOS) segue ciò che mostra il terminale. Un percorso di file (`src/main.rs:42:5`, il

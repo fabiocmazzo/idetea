@@ -119,12 +119,13 @@ Die vollständige Liste, für die technische Leserschaft. Die Kurzfassung steht 
   Tab zu schließen beendet das Terminal (ein laufender Agent fragt vorher). Der Starter listet jeden Agenten auch „im
   Editor“; `[agents] open_in = "editor"` macht das zum Standard. Beim erneuten Öffnen kommen die Terminals dorthin
   zurück, wo sie waren.
-- Das Panel *Ausführungen* (das Baum-Symbol oder *Terminal: Ausführungen*) zeigt, was jedes Terminal ausführt,
-  auch die Befehle eines Agenten: den Prozessbaum mit Befehl, Zeit, CPU, Speicher und offenen Ports (ein Port öffnet
-  sich im Browser). Prozesse, die den Baum verlassen haben (`nohup`, `setsid`), erscheinen trotzdem, gefunden über
-  das `IDETEA_TERMINAL` des Tabs. *Stoppen* sendet SIGTERM und wird zu *Erzwingen*, wenn der Prozess nach 3 s noch
-  da ist; ein ganzes Terminal oder einen Prozess außerhalb des Baums zu stoppen fragt vorher. Die Statusleiste zählt
-  die Ausführungen. Linux und macOS (Ports: nur Linux).
+- Das Panel *Ausführungen* (das Baum-Symbol oder *Terminal: Ausführungen*) zeigt, was jedes Terminal ausführt, auch
+  die Befehle eines Agenten: den Prozessbaum mit Befehl, Zeit, CPU, Speicher und offenen Ports (ein Port öffnet sich
+  im Browser). Prozesse, die den Baum verlassen haben (`nohup`, `setsid`), erscheinen trotzdem, gefunden über das
+  `IDETEA_TERMINAL` des Tabs. *Stoppen* sendet SIGTERM und wird zu *Erzwingen*, wenn der Prozess nach 3 s noch da ist;
+  ein ganzes Terminal oder einen Prozess außerhalb des Baums zu stoppen fragt vorher. Mit den Hooks von `idetea mascot
+  setup-hooks` zeigt jeder Befehl von Claude Code die kurze Beschreibung, die der Agent ihm gegeben hat. Die
+  Statusleiste zählt die Ausführungen. Linux und macOS (Ports: nur Linux).
 - Suche im Terminal (die Lupe oder *Terminal: suchen*): einfacher Text, der neueste Treffer zuerst.
 - `[terminal] scrollback` legt fest, wie viele Zeilen jede Registerkarte behält (standardmäßig 10000).
 - `Strg+Klick` (`Cmd+Klick` auf macOS) folgt dem, was das Terminal zeigt. Ein Dateipfad (`src/main.rs:42:5`, `-->`

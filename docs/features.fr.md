@@ -138,8 +138,9 @@ La liste complète, pour le lecteur technique. Pour la version courte, voir le [
   compris les commandes d'un agent : l'arbre des processus avec commande, durée, CPU, mémoire et ports en écoute (un
   port s'ouvre dans le navigateur). Les processus sortis de l'arbre (`nohup`, `setsid`) apparaissent quand même,
   retrouvés par le `IDETEA_TERMINAL` de l'onglet. *Arrêter* envoie SIGTERM et devient *Forcer* si le processus est
-  encore là 3 s plus tard ; arrêter tout un terminal ou un processus hors de l'arbre demande d'abord. La barre d'état
-  compte les exécutions. Linux et macOS (ports : Linux seulement).
+  encore là 3 s plus tard ; arrêter tout un terminal ou un processus hors de l'arbre demande d'abord. Avec les hooks
+  de `idetea mascot setup-hooks`, chaque commande de Claude Code affiche la courte description que l'agent lui a
+  donnée. La barre d'état compte les exécutions. Linux et macOS (ports : Linux seulement).
 - Recherche dans le terminal (la loupe, ou *Terminal : rechercher*) : texte simple, le résultat le plus récent
   d'abord.
 - `[terminal] scrollback` fixe le nombre de lignes que garde chaque onglet (10000 par défaut).
