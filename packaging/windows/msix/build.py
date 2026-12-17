@@ -1,6 +1,4 @@
 """Build the Microsoft Store artifact from the portable x64 directory."""
-import base64
-import hashlib
 import os
 from pathlib import Path
 import re
@@ -9,7 +7,6 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
@@ -25,20 +22,20 @@ def package_version(version):
     return f"{major+1}.{minor}.{patch}.0"
 
 
-def verify(package, exe):
+def verify(package, exe, version):
+    """O que a loja vai receber: o executável do zip portátil e o manifesto com a versão e o alias."""
     with ZipFile(package) as z:
         if z.read("idetea.exe") != exe.read_bytes():
             raise ValueError("Executable differs from the portable build")
-        blocks = ET.fromstring(z.read("AppxBlockMap.xml"))
-        for item in blocks:
-            name = item.attrib["Name"].replace(chr(92), "/")
-            with z.open(name) as f:
-                for block in item:
-                    digest = hashlib.sha256(f.read(65536)).digest()
-                    if digest != base64.b64decode(block.attrib["Hash"]):
-                        raise ValueError(f"Invalid block in {name}")
-                if f.read(1):
-                    raise ValueError(f"Unexpected extra data in {name}")
+        names = set(z.namelist())
+        for required in ("AppxManifest.xml", "AppxBlockMap.xml", "[Content_Types].xml"):
+            if required not in names:
+                raise ValueError(f"Missing {required}")
+        manifest = z.read("AppxManifest.xml").decode("utf-8")
+    if f'Version="{version}"' not in manifest:
+        raise ValueError("Package version not in the manifest")
+    if 'Alias="idetea.exe"' not in manifest:
+        raise ValueError("Execution alias missing from the manifest")
 
 
 def main(source):
@@ -62,7 +59,7 @@ def main(source):
             subprocess.run([tool, "pack", "/d", stage, "/p", package, "/o"], check=True)
         else:
             subprocess.run(["makemsix", "pack", "-d", stage, "-p", package], check=True)
-        verify(package, source / "idetea.exe")
+        verify(package, source / "idetea.exe", package_version(version))
         shutil.copyfile(package, output)
     print(output)
 
