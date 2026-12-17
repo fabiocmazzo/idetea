@@ -24,6 +24,7 @@ mod saved;
 pub mod runs;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod runs_panel;
+pub mod tab_commands;
 pub mod tab_hooks;
 pub mod cli;
 mod worktree;

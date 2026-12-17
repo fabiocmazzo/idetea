@@ -10,14 +10,19 @@ use serde_json::{Map, Value};
 /// Caminho, relativo à raiz do projeto.
 pub const REL_PATH: &str = ".claude/settings.local.json";
 
-const EVENTS: &[(&str, &str, &str)] = &[
+/// Evento, nome na saída, `matcher`, marca (já instalado se algum comando a contém) e comando.
+const EVENTS: &[(&str, &str, &str, &str, &str)] = &[
     (
         "PreToolUse",
+        "PreToolUse",
+        "*",
         "idetea mascot working",
         r#"idetea mascot working --text "${TOOL_NAME:-$(sed -n 's/.*"tool_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')}"#,
     ),
-    ("Notification", "idetea mascot attention", "idetea mascot attention"),
-    ("Stop", "idetea mascot celebrating", "idetea mascot celebrating --ttl 5"),
+    // O motivo de cada comando no painel de execuções (RFC 0031): só faz algo numa aba da IDE.
+    ("PreToolUse", "PreToolUse (Bash)", "Bash", "idetea hook pre-tool-use", "idetea hook pre-tool-use"),
+    ("Notification", "Notification", "*", "idetea mascot attention", "idetea mascot attention"),
+    ("Stop", "Stop", "*", "idetea mascot celebrating", "idetea mascot celebrating --ttl 5"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,21 +56,17 @@ pub fn plan(root: &Path, existing: Option<&str>) -> Result<HookEdit, String> {
     };
     let mut events = Vec::new();
     let mut changed = false;
-    for (event, marker, command) in EVENTS {
-        match ensure_event(root_val.as_object_mut().expect("objeto"), event, marker, command) {
-            HookChange::Added => {
-                changed = true;
-                events.push((*event, HookChange::Added));
-            }
-            other => events.push((*event, other)),
-        }
+    for (event, label, matcher, marker, command) in EVENTS {
+        let change = ensure_event(root_val.as_object_mut().expect("objeto"), event, matcher, marker, command);
+        changed |= change == HookChange::Added;
+        events.push((*label, change));
     }
     let text = changed.then(|| serde_json::to_string_pretty(&root_val).unwrap_or_default() + "\n");
     Ok(HookEdit { path, text, events, created })
 }
 
 /// Acrescenta o comando se o evento for uma lista (ou ainda não existir) e nenhum comando tiver `marker`.
-fn ensure_event(root: &mut Map<String, Value>, event: &str, marker: &str, command: &str) -> HookChange {
+fn ensure_event(root: &mut Map<String, Value>, event: &str, matcher: &str, marker: &str, command: &str) -> HookChange {
     let hooks = root.entry("hooks").or_insert_with(|| Value::Object(Map::new()));
     if !hooks.is_object() {
         return HookChange::Skipped;
@@ -79,7 +80,7 @@ fn ensure_event(root: &mut Map<String, Value>, event: &str, marker: &str, comman
         return HookChange::Present;
     }
     list.push(serde_json::json!({
-        "matcher": "*",
+        "matcher": matcher,
         "hooks": [{ "type": "command", "command": command }]
     }));
     HookChange::Added
@@ -158,12 +159,14 @@ mod tests {
         let v: Value = serde_json::from_str(edit.text.as_ref().unwrap()).unwrap();
         assert_eq!(v["permissions"]["allow"][0], "Bash");
         let pre = v["hooks"]["PreToolUse"].as_array().unwrap();
-        assert_eq!(pre.len(), 2, "o hook de Bash fica, o nosso entra depois");
+        assert_eq!(pre.len(), 3, "o hook de Bash fica, os nossos entram depois");
         assert_eq!(pre[0]["hooks"][0]["command"], "echo oi");
         assert!(pre[1]["hooks"][0]["command"].as_str().unwrap().contains("idetea mascot working"));
+        assert_eq!(pre[2]["matcher"], "Bash");
+        assert_eq!(pre[2]["hooks"][0]["command"], "idetea hook pre-tool-use");
         assert_eq!(v["hooks"]["PostToolUse"], "deixa", "um evento que não é lista fica como está");
         assert!(edit.events.iter().all(|(e, c)| {
-            matches!((e, c), (&"PreToolUse" | &"Notification" | &"Stop", HookChange::Added))
+            matches!((e, c), (&"PreToolUse" | &"PreToolUse (Bash)" | &"Notification" | &"Stop", HookChange::Added))
         }));
 
         let custom = r#"{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"idetea mascot working --text custom"}]}]}}"#;

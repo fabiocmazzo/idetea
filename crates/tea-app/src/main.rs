@@ -175,6 +175,14 @@ fn main() -> iced::Result {
             cli_language(&cwd);
             std::process::exit(mascot::run_cli(&args, &cwd));
         }
+        cli::Cli::Hook(args) => {
+            // Um hook não pode falhar nem escrever nada: sai 0 sempre.
+            #[cfg(feature = "ext-terminal")]
+            let _ = tea_ext_terminal::tab_commands::run_hook(&args, &cwd);
+            #[cfg(not(feature = "ext-terminal"))]
+            let _ = args;
+            std::process::exit(0);
+        }
         cli::Cli::InstallDesktop => desktop::run(true),
         cli::Cli::UninstallDesktop => desktop::run(false),
         cli::Cli::Run(mut launch) => {

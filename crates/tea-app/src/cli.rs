@@ -60,6 +60,8 @@ pub enum Cli {
     History(Vec<String>),
     /// `idetea mascot …`: informa o estado do agente para o mascote da IDE (RFC 0012).
     Mascot(Vec<String>),
+    /// `idetea hook <evento>`: chamado pelos hooks de um agente (lê a entrada do hook no stdin).
+    Hook(Vec<String>),
     /// `idetea pty-host`: o processo que segura os terminais (RFC 0024, M3).
     PtyHost(Vec<String>),
 }
@@ -126,6 +128,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>, cwd: &Path, env_no_splash
     if args.peek().is_some_and(|a| a == "mascot") {
         args.next();
         return Cli::Mascot(args.map(|a| a.to_string_lossy().into_owned()).collect());
+    }
+    if args.peek().is_some_and(|a| a == "hook") {
+        args.next();
+        return Cli::Hook(args.map(|a| a.to_string_lossy().into_owned()).collect());
     }
     if args.peek().is_some_and(|a| a == "skills") {
         args.next();
@@ -296,6 +302,7 @@ mod tests {
         assert_eq!(ui(&["new", "app", "--modelo", "rust"]), Cli::New(vec!["app".into(), "--modelo".into(), "rust".into()]));
         assert_eq!(ui(&["history", "--json"]), Cli::History(vec!["--json".into()]));
         assert_eq!(ui(&["pty-host", "--socket", "/tmp/x"]), Cli::PtyHost(vec!["--socket".into(), "/tmp/x".into()]));
+        assert_eq!(ui(&["hook", "pre-tool-use"]), Cli::Hook(vec!["pre-tool-use".into()]));
         assert_eq!(ui(&["mascot", "working", "--text", "oi"]), Cli::Mascot(vec!["working".into(), "--text".into(), "oi".into()]));
         assert!(matches!(ui(&["a.rs", "ui"]), Cli::Run(_)), "só como primeiro argumento");
     }
