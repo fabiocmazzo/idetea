@@ -145,8 +145,15 @@ jobs:
           iscc "/DAppVersion=$version" packaging/windows/idetea.iss
           # O PowerShell não para sozinho quando um programa externo falha: sem isto, a versão saía sem o instalador.
           if ($LASTEXITCODE -ne 0) { throw "iscc falhou ($LASTEXITCODE)" }
+          ./packaging/windows/msix/build.ps1 -Source "$pkg"
           Remove-Item -Recurse -Force "$pkg"
           ./target/dist/idetea.exe --version
+      - name: MSIX sem assinatura para envio exclusivo à Microsoft Store
+        uses: actions/upload-artifact@v7
+        with:
+          name: store-msix-x64
+          path: store/*.msix
+          if-no-files-found: error
       - name: Assinar com SignPath Foundation (opcional, quando SIGNPATH_ORGANIZATION_ID estiver configurado)
         if: vars.SIGNPATH_ORGANIZATION_ID != ''
         uses: signpath/github-action-submit-signing-request@v1
@@ -176,6 +183,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: dist
+          pattern: idetea-*
           merge-multiple: true
       - name: Confere os pacotes
         # Um pacote que não saiu para a release em vez de ela sair sem ele (o -setup.exe faltou na 0.8.0 e na 0.9.0
