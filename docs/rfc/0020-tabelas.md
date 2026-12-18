@@ -200,6 +200,8 @@ No JSONL, a coluna nova entra no fim de cada objeto, com `null`.
 
 ## Banco de dados (fora)
 
+> Revisto pela [RFC 0032](0032-banco-de-dados.md) (2026-12-18).
+
 A primeira versão desta RFC tratava de um cliente de banco de dados. A conclusão, guardada aqui: um cliente
 completo (árvore de schema, edição de células no banco, conexões abertas) vai contra os princípios 3 (editar e
 salvar sem perceber), 4 (um segundo produto dentro da IDE) e 7 (o "shopping" do manifesto). Consultas de agentes com
