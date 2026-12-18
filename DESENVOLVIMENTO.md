@@ -53,6 +53,11 @@ app id dela (`idetea`), procurando um `idetea.desktop` com o mesmo nome. Depois 
    macOS (Apple Silicon) e Windows (x86_64) e publica a versão. Tag diferente da versão do `Cargo.toml` falha.
 4. Atualize o `VERSION=` e os nomes dos pacotes na seção Install dos 8 READMEs e nas páginas de instalação do site
    (`site/index.html`, `site/start.html` e as traduções em `site/<idioma>/`).
+5. Microsoft Store (envio manual). O job "store" do workflow diz, no resumo do run, se a versão tem mudanças para o
+   Windows desde o último envio (a versão em `packaging/windows/msix/store-version`) e se vale enviar agora: sim
+   quando há uma correção (`fix…`) ou quando o último envio tem 14 dias ou mais; senão, dá para juntar com as
+   próximas. Para ver antes da tag: `python3 packaging/windows/msix/store-check.py`. Ao enviar o MSIX (artefato
+   `store-msix-x64`), grave a versão em `store-version` e faça o commit.
 
 O CI (`ci.yml`) roda clippy (avisos viram erro) e os testes a cada push na main e em cada pull request.
 
