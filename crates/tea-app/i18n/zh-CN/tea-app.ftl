@@ -227,6 +227,7 @@ ext-outline = 文件里的函数和方法，以及可见性（Alt+7）
 ext-preview = 编辑器旁边的Markdown和SVG预览（Ctrl+Shift+V）
 ext-calls = 谁调用了函数，以及函数调用了什么（Alt+Shift+H）
 ext-interfaces = 智能体写到.idetea/ui/ 的界面（实验性）
+ext-database = 数据库：连接 PostgreSQL、MySQL、MariaDB 和 SQLite。
 
 ## 命令面板、对话框、LSP、调试，以及应用的其余部分
 palette-commands = 输入命令…

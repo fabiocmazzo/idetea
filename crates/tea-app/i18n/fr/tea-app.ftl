@@ -228,6 +228,7 @@ ext-outline = Fonctions et méthodes du fichier, avec la visibilité (Alt+7)
 ext-preview = Aperçu Markdown et SVG à côté de l'éditeur (Ctrl+Shift+V)
 ext-calls = Qui appelle une fonction, et ce qu'elle appelle (Alt+Shift+H)
 ext-interfaces = Interfaces qu'un agent écrit dans .idetea/ui/ (expérimental)
+ext-database = Base de données : connexions à PostgreSQL, MySQL, MariaDB et SQLite.
 
 ## Palette, dialogues, LSP, débogage et le reste de l'app
 palette-commands = Saisissez une commande…

@@ -228,6 +228,7 @@ ext-outline = Functions and methods of the file, with visibility (Alt+7)
 ext-preview = Markdown and SVG preview next to the editor (Ctrl+Shift+V)
 ext-calls = Who calls a function, and what it calls (Alt+Shift+H)
 ext-interfaces = Interfaces an agent writes to .idetea/ui/ (experimental)
+ext-database = Database: connections to PostgreSQL, MySQL, MariaDB and SQLite.
 
 ## Paleta, diálogos, LSP, debug e o resto do app
 palette-commands = Type a command…

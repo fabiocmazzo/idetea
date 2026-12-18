@@ -224,6 +224,7 @@ ext-outline = ファイルの関数とメソッド (可視性付き、Alt+7)
 ext-preview = エディターの横の Markdown と SVG のプレビュー (Ctrl+Shift+V)
 ext-calls = 関数の呼び出し元と呼び出し先 (Alt+Shift+H)
 ext-interfaces = エージェントが .idetea/ui/ に書くインターフェース (実験的)
+ext-database = データベース: PostgreSQL、MySQL、MariaDB、SQLite への接続。
 
 ## パレット、ダイアログ、LSP、デバッグ、アプリの残り
 palette-commands = コマンドを入力…

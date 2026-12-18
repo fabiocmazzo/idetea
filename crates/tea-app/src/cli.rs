@@ -64,6 +64,8 @@ pub enum Cli {
     Hook(Vec<String>),
     /// `idetea pty-host`: o processo que segura os terminais (RFC 0024, M3).
     PtyHost(Vec<String>),
+    /// `idetea db-host`: o processo que fala com um banco de dados (RFC 0032). A IDE o abre; não é para usar à mão.
+    DbHost,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -124,6 +126,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>, cwd: &Path, env_no_splash
     if args.peek().is_some_and(|a| a == "pty-host") {
         args.next();
         return Cli::PtyHost(args.map(|a| a.to_string_lossy().into_owned()).collect());
+    }
+    if args.peek().is_some_and(|a| a == "db-host") {
+        return Cli::DbHost;
     }
     if args.peek().is_some_and(|a| a == "mascot") {
         args.next();
@@ -301,6 +306,7 @@ mod tests {
         assert!(matches!(ui(&["a.rs", "skills"]), Cli::Run(_)), "só como primeiro argumento");
         assert_eq!(ui(&["new", "app", "--modelo", "rust"]), Cli::New(vec!["app".into(), "--modelo".into(), "rust".into()]));
         assert_eq!(ui(&["history", "--json"]), Cli::History(vec!["--json".into()]));
+        assert_eq!(ui(&["db-host"]), Cli::DbHost);
         assert_eq!(ui(&["pty-host", "--socket", "/tmp/x"]), Cli::PtyHost(vec!["--socket".into(), "/tmp/x".into()]));
         assert_eq!(ui(&["hook", "pre-tool-use"]), Cli::Hook(vec!["pre-tool-use".into()]));
         assert_eq!(ui(&["mascot", "working", "--text", "oi"]), Cli::Mascot(vec!["working".into(), "--text".into(), "oi".into()]));

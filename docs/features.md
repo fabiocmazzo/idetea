@@ -168,6 +168,21 @@ The full list, for the technical reader. For the short version, see the [README]
 - Panel with the call stack (click to go to the frame), variables as a tree, and the program's output.
 - Uses `gdb` 14 or newer (Rust, C, C++, Zig and, experimentally, MoonBit), or `lldb-dap` on macOS.
 
+## Databases
+
+Off by default: turn on **database** in Settings, Extensions. Design and limits:
+[rfc/0032-banco-de-dados.md](rfc/0032-banco-de-dados.md) (in Portuguese).
+
+- **Connections** to PostgreSQL, MySQL, MariaDB and SQLite, in the Database panel on the left. The form opens in an
+  editor tab, fills itself from a pasted URL and tests the connection before you save. Running queries comes next.
+- **Passwords** go to the system keychain (Secret Service, macOS Keychain, Windows Credential Manager), come from an
+  environment variable, or are not kept. They never go into a file. Connections are in `connections.toml`, next to
+  your user config; a project cannot define or change them.
+- **Encryption (TLS)** is on and checks the server certificate by default, except for a server on this machine. You can
+  give a `.pem` with your own authority.
+- **Read only** is the default for a new connection. It avoids mistakes; for a guarantee, use a database user that can
+  only read. The IDE never connects on its own.
+
 ## Working with agents
 
 All of it is plain files in the project's `.idetea/` folder, so any agent that reads and writes files can use it.
