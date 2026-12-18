@@ -247,7 +247,7 @@ quando o arquivo muda no disco: dá para regerar e olhar de novo.
   (ou se não der para ler), o motivo aparece no lugar da imagem; o resto do documento continua.
 - Formatos: os da aba de imagem (`png`, `jpg`, `gif`, `webp`, `bmp`, `ico`, `tif`, `tga`, `qoi`). Um GIF mostra o
   primeiro quadro.
-- Nos painéis de plugins as imagens aparecem, lidas da pasta do projeto com os mesmos limites. Elas são lidas de novo a cada `set-panel`, mas não quando o arquivo muda no disco.
+- Nos painéis de plugins as imagens aparecem, lidas da pasta do projeto com os mesmos limites. Elas são relidas a cada `set-panel` e quando o arquivo muda no disco.
 
 ## Sprites
 
