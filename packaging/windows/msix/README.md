@@ -2,6 +2,8 @@
 
 O workflow Versão produz o artefato store-msix-x64. Extraia o ZIP e envie só o MSIX em Packages do produto 9NT6ZPN5MHDH. O artefato não tem assinatura para instalação direta. A Store assina a distribuição. O workflow não envia à loja.
 
+Nem toda versão precisa ir à Store. O job store do workflow Versão compara com o último envio, gravado em store-version, e diz no resumo do run se vale enviar: sim quando há correção ou quando o último envio tem 14 dias ou mais. Para ver localmente, rode python3 packaging/windows/msix/store-check.py. Depois de enviar, grave a versão em store-version e faça o commit. A lista de caminhos que não chegam ao Windows (documentação, site, código só de Linux e macOS) fica no próprio script.
+
 O script usa Python 3.11+, Windows SDK x64 ou makemsix no Linux. Para reproduzir na raiz do repositório, extraia o ZIP portátil oficial da mesma versão em dist e rode, ajustando a versão conforme Cargo.toml.
 
     python packaging/windows/msix/build.py dist/idetea-0.25.1-x86_64-windows
