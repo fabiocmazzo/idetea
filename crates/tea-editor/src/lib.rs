@@ -11,7 +11,10 @@ macro_rules! fl {
 mod image_file;
 mod key_gate;
 mod pdf_file;
+mod result_grid;
 mod table_view;
+
+pub use result_grid::{GridMessage, ResultGrid};
 
 pub use tea_core::encoding::TextEncoding;
 pub mod syntaxes;
@@ -34,6 +37,13 @@ use iced_code_editor::{
 
 use key_gate::KeyGate;
 use lsp::PendingHover;
+
+static SQL_RUNNER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Alguém roda SQL: num `.sql`, `Ctrl+Enter` passa a ser um atalho da IDE (senão, é um Enter).
+pub fn set_sql_runner(on: bool) {
+    SQL_RUNNER.store(on, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// Mensagem interna do editor. Opaca para quem está de fora.
 #[derive(Debug, Clone)]
@@ -1047,7 +1057,10 @@ impl Editor {
         // Com o menu de autocomplete aberto, as setas, Enter, Tab e Esc são dele; senão, Esc fecha a dica.
         let completion = self.overlay.completion_visible;
         let hunk = self.hunk_open.is_some();
+        let sql = self.path.as_ref().and_then(|p| p.extension()).is_some_and(|e| e.eq_ignore_ascii_case("sql"))
+            && SQL_RUNNER.load(std::sync::atomic::Ordering::Relaxed);
         KeyGate::new(content)
+            .pass_ctrl_enter(sql)
             .intercept(completion || self.signature.is_some() || hunk, move |key| {
                 if !completion {
                     let close = if hunk { Msg::CloseHunk } else { Msg::CloseSignature };

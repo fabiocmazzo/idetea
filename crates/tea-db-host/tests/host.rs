@@ -128,7 +128,67 @@ fn values_keep_digits_and_null() {
     let t = h.ok(json!({ "op": "tables" }));
     assert_eq!(t["tables"], json!([{ "schema": "main", "name": "loja", "kind": "table" }]));
     let c = h.ok(json!({ "op": "columns", "schema": "main", "table": "loja" }));
-    assert_eq!(c["columns"][0], json!({ "name": "id", "type": "INTEGER", "nullable": true, "key": true }));
+    assert_eq!(c["columns"][0], json!({ "name": "id", "type": "INTEGER", "nullable": true, "key": true, "references": null }));
+}
+
+/// Chave primária, estrangeira e índices, iguais nos bancos todos. Sobra nada no servidor.
+fn keys_and_indexes(h: &mut Host, schema: &str, setup: &[&str]) {
+    let undo = ["drop table if exists idetea_item", "drop table if exists idetea_pedido"];
+    for sql in undo.iter().chain(setup) {
+        h.ok(json!({ "op": "query", "sql": sql }));
+    }
+    let r = h.ok(json!({ "op": "columns", "schema": schema, "table": "idetea_item" }));
+    for sql in undo {
+        h.ok(json!({ "op": "query", "sql": sql }));
+    }
+    let column = |n: &str| r["columns"].as_array().unwrap().iter().find(|c| c["name"] == n).unwrap().clone();
+    assert_eq!((&column("id")["key"], &column("id")["references"]), (&json!(true), &Value::Null), "{r}");
+    assert_eq!((&column("pedido")["key"], &column("pedido")["references"]), (&json!(false), &json!("idetea_pedido.id")), "{r}");
+    let indexes = r["indexes"].as_array().unwrap();
+    let index = indexes.iter().find(|i| i["name"] == "idetea_item_cor").unwrap();
+    assert_eq!((&index["unique"], &index["columns"]), (&json!(true), &json!(["cor", "pedido"])), "{r}");
+}
+
+const KEYS: [&str; 3] = [
+    "create table idetea_pedido (id integer primary key)",
+    "create table idetea_item (id integer primary key, pedido integer, cor varchar(20), foreign key (pedido) references idetea_pedido(id))",
+    "create unique index idetea_item_cor on idetea_item (cor, pedido)",
+];
+
+#[test]
+fn sqlite_keys_and_indexes() {
+    let file = File::new("chaves");
+    keys_and_indexes(&mut file.open(false), "main", &KEYS);
+}
+
+#[test]
+#[ignore = "precisa do servers.sh"]
+fn server_keys_and_indexes() {
+    keys_and_indexes(&mut pg(false), "public", &KEYS);
+    for port in [53306, 53307] {
+        keys_and_indexes(&mut my(port, false), "loja", &KEYS);
+    }
+}
+
+/// Derrubada pelo servidor, a conexão responde com um código, em somente leitura ou não. Um erro comum, não.
+#[test]
+#[ignore = "precisa do servers.sh"]
+fn a_dropped_connection_says_so() {
+    for read_only in [true, false] {
+        let mut h = pg(read_only);
+        assert_eq!(h.sql("select nada")["code"], Value::Null);
+        let id = h.sql("select pg_backend_pid()")["rows"][0][0].as_str().unwrap().to_string();
+        pg(false).ok(json!({ "op": "query", "sql": format!("select pg_terminate_backend({id})") }));
+        assert_eq!(h.sql("select 1")["code"], "lost");
+        for port in [53306, 53307] {
+            let mut h = my(port, read_only);
+            assert_eq!(h.sql("select nada")["code"], Value::Null);
+            let id = h.sql("select connection_id()")["rows"][0][0].as_str().unwrap().to_string();
+            my(port, false).ok(json!({ "op": "query", "sql": format!("kill {id}") }));
+            assert_eq!(h.sql("select 1")["code"], "lost", "{port}");
+            assert_eq!(h.ask(json!({ "op": "tables" }))["code"], "lost", "{port}");
+        }
+    }
 }
 
 #[test]
@@ -318,7 +378,7 @@ fn pg_read_only_holds() {
     // Fora de transação, como o `vacuum` exige.
     w.ok(json!({ "op": "query", "sql": "vacuum proto" }));
     let c = w.ok(json!({ "op": "columns", "schema": "public", "table": "proto" }));
-    assert_eq!(c["columns"][0], json!({ "name": "id", "type": "bigint", "nullable": false, "key": true }));
+    assert_eq!(c["columns"][0], json!({ "name": "id", "type": "bigint", "nullable": false, "key": true, "references": null }));
 
     let mut h = pg(true);
     for sql in [

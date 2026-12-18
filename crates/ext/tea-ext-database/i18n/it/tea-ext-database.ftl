@@ -39,7 +39,7 @@ database-password-ask = Non conservare
 database-password-env = Variabile d'ambiente
 database-password-stored = salvata; lasci vuoto per mantenerla
 database-password-keychain-hint = La password non va nel file di configurazione.
-database-password-ask-hint = Serve solo per la prova di adesso. L'IDE non la conserva.
+database-password-ask-hint = L'IDE la chiede una volta a ogni apertura e non la conserva. Qui serve solo per la prova.
 database-password-env-hint = Il nome della variabile. L'IDE legge il valore dall'ambiente in cui è stato aperto.
 database-tls = Crittografia (TLS)
 database-tls-verify = Attiva, con verifica del server
@@ -75,3 +75,68 @@ database-error-keychain = Il portachiavi di sistema non ha risposto: { $error }.
 database-error-env = La variabile { $name } non esiste nell'ambiente in cui è stato aperto l'IDE.
 database-error-host = Il processo che parla con il database si è fermato: { $error }
 database-error-file = Il file delle connessioni non è leggibile o scrivibile: { $error }
+cmd-database-run = Database: esegui l'istruzione al cursore o la selezione
+cmd-database-cancel = Database: annulla la query
+cmd-database-pick = Database: scegli la connessione di questo file
+database-results = Risultati
+database-no-results = Esegua un'istruzione di un file .sql per vedere qui il risultato.
+database-pick = Scegli la connessione
+database-no-connection = Nessuna connessione
+database-no-statement = Metta il cursore su un'istruzione SQL, o ne selezioni una.
+database-not-sql = Apra un file .sql, o selezioni l'SQL da eseguire.
+database-new-query = Nuova query…
+database-refresh = Aggiorna l'albero
+database-disconnect = Disconnetti
+database-connect = Connetti
+database-retry = Riprova
+database-ask-password = La password di questa connessione. Vale fino alla chiusura dell'IDE.
+database-loading = Caricamento…
+database-no-tables = Nessuna tabella.
+database-no-match = Nessuna tabella con questo nome.
+database-filter-tables = Filtra le tabelle
+database-more-tables = { $count ->
+    [one] Ancora { $count } tabella; usi il filtro.
+   *[other] Ancora { $count } tabelle; usi il filtro.
+}
+database-index = indice
+database-unique-index = indice univoco
+database-browse-rows = Vedi le righe
+database-copy-name = Copia il nome
+database-run = Esegui
+database-running = In esecuzione… { $time }
+database-cancelling = Annullamento… { $time }
+database-cancelled = Annullata.
+database-busy = { $name } sta ancora eseguendo una query. Attenda o la annulli.
+database-done = Fatto
+database-rows = { $count ->
+    [one] { $count } riga
+   *[other] { $count } righe
+}
+database-rows-partial = { $count ->
+    [one] Prima riga; ce ne sono altre
+   *[other] Prime { $count } righe; ce ne sono altre
+}
+database-affected = { $count ->
+    [one] { $count } riga modificata
+   *[other] { $count } righe modificate
+}
+database-more-rows = Altre { $count } righe
+database-too-much = la griglia è piena; salvi in un file per avere il resto
+database-cut = { $count ->
+    [one] { $count } valore superava 64 KB ed è stato tagliato
+   *[other] { $count } valori superavano 64 KB e sono stati tagliati
+}
+database-save-as = Salva come
+database-saving-rows = Salvataggio… { $count } righe, { $time }
+database-saved = { $file }: { $count } righe salvate.
+database-saved-partial = { $file }: solo le { $count } righe della griglia. La esegua di nuovo per salvare tutto il risultato.
+database-save-failed = Impossibile salvare: { $error }
+database-danger-where = Cambiare tutte le righe in { $name }? L'istruzione non ha WHERE.
+database-danger-drop = Eliminare questo in { $name }?
+database-danger-more = { $count ->
+    [one] … e ancora { $count } riga
+   *[other] … e ancora { $count } righe
+}
+database-error-closed = Il risultato è stato chiuso. Lo esegua di nuovo per vedere altro.
+database-error-params = L'istruzione ha parametri ($1, ?). Li sostituisca con valori.
+database-error-lost = La connessione al server è caduta. Riprovi per riconnettersi.

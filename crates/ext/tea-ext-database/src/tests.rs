@@ -145,3 +145,198 @@ fn the_stored_password_hint_follows_the_server() {
     let _ = f.update(Msg::Edit(Field::Host, "outro".into()));
     assert!(!f.has_stored_password(), "a senha de um servidor não vai para outro");
 }
+
+// ---- Rodar SQL e a árvore ----------------------------------------------------
+
+/// Uma extensão com estas conexões salvas.
+fn with(name: &str, list: &[Connection]) -> DatabaseExtension {
+    let mut e = ext(name);
+    for c in list {
+        e.store.save(None, c).unwrap();
+    }
+    e.reload();
+    e
+}
+
+fn editor(path: Option<&str>, text: &str, selection: Option<&str>) -> EditorText {
+    EditorText { path: path.map(Into::into), text: text.into(), line: 1, column: 1, selection: selection.map(Into::into) }
+}
+
+fn run_text(e: &mut DatabaseExtension, text: EditorText) -> Vec<Request> {
+    let mut ctx = Context::new(std::path::Path::new("/p"), None);
+    let _ = e.on_event(&CoreEvent::EditorText(text), &mut ctx);
+    ctx.into_requests()
+}
+
+fn notes(r: &[Request]) -> Vec<&str> {
+    r.iter().filter_map(|r| if let Request::Notify(n) = r { Some(n.as_str()) } else { None }).collect()
+}
+
+/// Liga o processo `link` a um host de mentira, que só fica vivo. As respostas, o teste inventa.
+#[cfg(unix)]
+fn attach(e: &mut DatabaseExtension, i: usize) -> u64 {
+    let mut cmd = std::process::Command::new("/bin/sh");
+    cmd.args(["-c", "cat >/dev/null"]);
+    let opened = Session::open(cmd, &json!({ "op": "connect" }));
+    let _ = e.attach(i, opened);
+    e.links[i].id
+}
+
+#[cfg(unix)]
+fn reply(e: &mut DatabaseExtension, link: u64, id: u64, reply: Reply) -> Vec<Request> {
+    send(e, Message::Host { link, event: Event::Reply(id, reply) })
+}
+
+#[cfg(unix)]
+fn page(rows: &[&str], more: bool) -> Reply {
+    let column = session::Column { name: "nome".into(), kind: Some("text".into()) };
+    let rows = rows.iter().map(|r| vec![Some(r.to_string())]).collect();
+    Reply::Page(std::sync::Arc::new(session::Page { columns: Some(vec![column]), rows, more, ..Default::default() }))
+}
+
+#[test]
+fn the_file_chooses_the_connection_once() {
+    let mut e = with("escolha", &[sqlite("a"), sqlite("b")]);
+    let r = run_text(&mut e, editor(Some("/p/x.sql"), "select 1", None));
+    assert!(r.iter().any(|r| matches!(r, Request::Pick(p) if p.items.len() == 2)) && e.results.is_empty());
+    send(&mut e, Message::LinkAndRun { name: "b".into(), editor: editor(Some("/p/x.sql"), "select 1", None) });
+    assert_eq!(e.results[0].connection, "b");
+    assert_eq!(e.connection_for(Some(Path::new("/p/x.sql"))).unwrap().name, "b");
+    assert!(e.connection_for(Some(Path::new("/p/y.sql"))).is_none());
+    // Com uma só, não há o que perguntar.
+    let mut e = with("unica", &[sqlite("a")]);
+    run_text(&mut e, editor(Some("/p/x.sql"), "select 1", None));
+    assert_eq!(e.results[0].connection, "a");
+}
+
+#[test]
+fn nothing_runs_without_a_statement() {
+    let mut e = with("nada", &[sqlite("a")]);
+    assert_eq!(notes(&run_text(&mut e, editor(Some("/p/x.sql"), "\n-- nada", None))), ["Ponha o cursor numa instrução SQL, ou selecione uma."]);
+    assert_eq!(notes(&run_text(&mut e, editor(Some("/p/x.rs"), "fn main() {}", None))), ["Abra um arquivo .sql, ou selecione o SQL a rodar."]);
+    assert!(e.results.is_empty());
+    run_text(&mut e, editor(Some("/p/x.rs"), "let q = \"select 1\";", Some("select 1")));
+    assert_eq!(e.results.len(), 1, "uma seleção vale em qualquer arquivo");
+}
+
+#[test]
+fn writing_asks_first() {
+    let mut e = with("escrita", &[Connection { read_only: false, ..sqlite("a") }]);
+    assert!(asked(&run_text(&mut e, editor(None, "delete from loja", None))) && e.results.is_empty());
+    assert!(!asked(&run_text(&mut e, editor(None, "delete from loja where id = 1", None))) && e.results.len() == 1);
+    // Em somente leitura o banco recusa: não há o que perguntar.
+    let mut e = with("leitura", &[sqlite("a")]);
+    assert!(!asked(&run_text(&mut e, editor(None, "drop table loja", None))) && e.results.len() == 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_query_shows_its_rows_and_asks_for_more() {
+    let mut e = with("paginas", &[sqlite("a")]);
+    run_text(&mut e, editor(None, "select nome from loja", None));
+    let link = attach(&mut e, 0);
+    let query = e.results[0].query.expect("o pedido foi mandado");
+    reply(&mut e, link, query, page(&["ana"], true));
+    {
+        let mut ui = simulator(e.view(RESULTS));
+        assert!(ui.find("ana").is_ok() && ui.find("Mais 500 linhas").is_ok());
+    }
+    send(&mut e, Message::Result("a".into(), results::Msg::More));
+    assert!(e.results[0].busy());
+    reply(&mut e, link, query + 1, page(&["bia"], false));
+    let mut ui = simulator(e.view(RESULTS));
+    assert!(ui.find("ana").is_ok() && ui.find("bia").is_ok() && ui.find("Mais 500 linhas").is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dropped_connection_is_opened_again() {
+    let mut e = with("caiu", &[sqlite("a")]);
+    run_text(&mut e, editor(None, "select 1", None));
+    let link = attach(&mut e, 0);
+    let query = e.results[0].query.unwrap();
+    reply(&mut e, link, query, Reply::Failed(Problem::Code(codes::LOST.into())));
+    assert!(e.links.is_empty() && !e.results[0].busy());
+    assert!(simulator(e.view(RESULTS)).find("A conexão com o servidor caiu. Tente de novo para reconectar.").is_ok());
+    run_text(&mut e, editor(None, "select 1", None));
+    assert_eq!(e.links.len(), 1);
+    // Uma resposta atrasada do processo antigo não vale para o novo.
+    reply(&mut e, link, query, page(&["velha"], false));
+    assert!(e.results[0].busy());
+    // E um processo que morre não deixa nada esperando.
+    let link = attach(&mut e, 0);
+    send(&mut e, Message::Host { link, event: Event::Ended });
+    assert!(e.links.is_empty() && !e.results[0].busy());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_typed_password_is_asked_once_and_again_if_wrong() {
+    let c = Connection { name: "a".into(), host: "um".into(), user: "ana".into(), password: PasswordFrom::Ask, ..Connection::default() };
+    let mut e = with("senha", &[c]);
+    send(&mut e, Message::Toggle("a".into()));
+    run_text(&mut e, editor(None, "select 1", None));
+    assert!(e.links.is_empty(), "nada conecta antes da senha");
+    assert!(simulator(e.view(PANEL)).find("A senha desta conexão. Vale até fechar a IDE.").is_ok());
+    send(&mut e, Message::Password(Secret::new("x")));
+    send(&mut e, Message::PasswordDone);
+    assert_eq!(e.links.len(), 2, "a árvore e a consulta");
+    let link = attach(&mut e, 0);
+    reply(&mut e, link, session::CONNECT, Reply::Failed(Problem::Raw("senha errada".into())));
+    assert!(e.passwords.is_empty());
+    assert!(simulator(e.view(PANEL)).find("senha errada").is_ok());
+    send(&mut e, Message::Tree("a".into(), tree::Msg::Retry));
+    assert!(e.asking.is_some());
+    send(&mut e, Message::PasswordCancel);
+    assert!(e.asking.is_none());
+}
+
+#[test]
+fn cancelling_before_connecting_ends_it() {
+    let mut e = with("cancela", &[sqlite("a")]);
+    run_text(&mut e, editor(None, "select 1", None));
+    send(&mut e, Message::Result("a".into(), results::Msg::Cancel));
+    assert!(e.links.is_empty() && !e.results[0].busy());
+    assert!(simulator(e.view(RESULTS)).find("Cancelada.").is_ok());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_second_run_waits_for_the_first() {
+    let mut e = with("ocupada", &[sqlite("a")]);
+    run_text(&mut e, editor(None, "select 1", None));
+    attach(&mut e, 0);
+    let first = e.results[0].id;
+    let r = run_text(&mut e, editor(None, "select 2", None));
+    assert_eq!((notes(&r).len(), e.results[0].id), (1, first));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_tree_opens_by_levels() {
+    let mut e = with("arvore", &[sqlite("a")]);
+    send(&mut e, Message::Toggle("a".into()));
+    let link = attach(&mut e, 0);
+    let tables = json!({ "tables": [{ "schema": "main", "name": "loja", "kind": "table" }] });
+    reply(&mut e, link, 2, Reply::Other(std::sync::Arc::new(tables)));
+    assert!(simulator(e.view(PANEL)).find("loja").is_ok());
+    send(&mut e, Message::Tree("a".into(), tree::Msg::Table { schema: "main".into(), table: "loja".into() }));
+    let details = json!({ "columns": [{ "name": "id", "type": "INTEGER", "nullable": true, "key": true, "references": null }], "indexes": [] });
+    reply(&mut e, link, 3, Reply::Other(std::sync::Arc::new(details)));
+    assert!(simulator(e.view(PANEL)).find("INTEGER").is_ok());
+    // Desconectar fecha a árvore e o processo.
+    send(&mut e, Message::Disconnect("a".into()));
+    assert!(e.links.is_empty() && simulator(e.view(PANEL)).find("loja").is_err());
+}
+
+#[test]
+fn the_status_bar_names_the_connection() {
+    let mut e = with("barra", &[Connection { read_only: false, ..sqlite("Dev") }]);
+    let mut item = |path: &str| {
+        let mut ctx = Context::new(std::path::Path::new("/p"), None);
+        let _ = e.on_event(&CoreEvent::ActiveFileChanged(Some(path.into())), &mut ctx);
+        ctx.into_requests().into_iter().find_map(|r| if let Request::StatusItem(i) = r { Some(i) } else { None }).unwrap()
+    };
+    assert_eq!(item("/p/x.sql").unwrap().text, "Dev (escrita)");
+    assert!(item("/p/x.rs").is_none());
+}

@@ -183,6 +183,10 @@ fn type_name(c: &mysql::Column) -> String {
 }
 
 impl Driver for Mysql {
+    fn lost(&mut self) -> bool {
+        self.conn.ping().is_err()
+    }
+
     fn version(&mut self) -> Result<String, Failure> {
         let v: Option<String> = self.conn.query_first("select version()").map_err(fail)?;
         let v = v.unwrap_or_default();
@@ -204,16 +208,41 @@ impl Driver for Mysql {
     }
 
     fn columns(&mut self, schema: &str, table: &str) -> Result<Value, Failure> {
-        let rows: Vec<(String, String, bool, bool)> = self
+        let rows: Vec<(String, String, bool, bool, Option<String>)> = self
             .conn
             .exec(
                 "select convert(column_name using utf8mb4), convert(column_type using utf8mb4), is_nullable = 'YES',
-                        column_key = 'PRI'
-                 from information_schema.columns where table_schema = ? and table_name = ? order by ordinal_position",
+                        column_key = 'PRI',
+                        (select convert(concat(k.referenced_table_name, '.', k.referenced_column_name) using utf8mb4)
+                         from information_schema.key_column_usage k
+                         where k.table_schema = c.table_schema and k.table_name = c.table_name
+                           and k.column_name = c.column_name and k.referenced_table_name is not null limit 1)
+                 from information_schema.columns c where table_schema = ? and table_name = ? order by ordinal_position",
                 (schema, table),
             )
             .map_err(fail)?;
-        Ok(rows.into_iter().map(|(n, t, u, k)| json!({ "name": n, "type": t, "nullable": u, "key": k })).collect())
+        let columns: Vec<Value> = rows
+            .into_iter()
+            .map(|(n, t, u, k, r)| json!({ "name": n, "type": t, "nullable": u, "key": k, "references": r }))
+            .collect();
+        // Uma expressão indexada não tem nome de coluna.
+        let rows: Vec<(String, bool, String)> = self
+            .conn
+            .exec(
+                "select convert(index_name using utf8mb4), non_unique = 0, convert(coalesce(column_name, '…') using utf8mb4)
+                 from information_schema.statistics where table_schema = ? and table_name = ? order by index_name, seq_in_index",
+                (schema, table),
+            )
+            .map_err(fail)?;
+        let mut indexes: Vec<(String, bool, Vec<String>)> = Vec::new();
+        for (name, unique, column) in rows {
+            match indexes.last_mut() {
+                Some(last) if last.0 == name => last.2.push(column),
+                _ => indexes.push((name, unique, vec![column])),
+            }
+        }
+        let indexes: Vec<Value> = indexes.into_iter().map(|(n, u, c)| json!({ "name": n, "unique": u, "columns": c })).collect();
+        Ok(json!({ "columns": columns, "indexes": indexes }))
     }
 
     fn query(&mut self, sql: &str, pager: &mut Pager<'_>) -> Result<Option<u64>, Failure> {

@@ -7,7 +7,7 @@
 //! | --- | --- | --- |
 //! | `connect` | `kind` (`sqlite`, `postgres`, `mysql`), `path` ou `host`/`port`/`user`/`password`/`database`, `tls` (`verify`, `unverified` ou `off`; padrão: `verify`), `ca`, `read_only` (padrão: sim), `idle_secs` (300) | `version` |
 //! | `tables` | | `tables`: `schema`, `name`, `kind` |
-//! | `columns` | `schema`, `table` | `columns`: `name`, `type`, `nullable`, `key` |
+//! | `columns` | `schema`, `table` | `columns`: `name`, `type`, `nullable`, `key` (faz parte da chave primária), `references` (`tabela.coluna`, se é chave estrangeira); `indexes`: `name`, `unique`, `columns` |
 //! | `query` | `sql`, `page` (500) | `columns`, `rows`, `more`, `cut`, `affected` |
 //! | `more` | `query` (o `id` dela) | a próxima página, que pode vir vazia |
 //! | `close` | `query` | desiste do resto do resultado |
@@ -110,10 +110,20 @@ impl Failure {
 pub(crate) trait Driver {
     fn version(&mut self) -> Result<String, Failure>;
     fn tables(&mut self) -> Result<Value, Failure>;
+    /// `{ "columns": […], "indexes": […] }`.
     fn columns(&mut self, schema: &str, table: &str) -> Result<Value, Failure>;
     /// Roda uma instrução só e entrega as linhas ao `pager` até acabarem ou ele não querer mais. Devolve quantas
     /// linhas mudaram, se a instrução muda linhas.
     fn query(&mut self, sql: &str, pager: &mut Pager<'_>) -> Result<Option<u64>, Failure>;
+    /// A conexão caiu? Perguntado só depois de um erro.
+    fn lost(&mut self) -> bool {
+        false
+    }
+}
+
+/// Um erro que veio de a conexão ter caído vira um código: a IDE conecta de novo, em vez de repetir o erro para sempre.
+fn check_lost<T>(d: &mut dyn Driver, result: Result<T, Failure>) -> Result<T, Failure> {
+    result.map_err(|e| if e.code.is_none() && d.lost() { Failure::code(codes::LOST) } else { e })
 }
 
 fn connect(c: &Connect, control: &Control) -> Result<Box<dyn Driver>, Failure> {
@@ -144,12 +154,19 @@ fn work(rx: &mpsc::Receiver<Request>, control: &Control) {
             (Op::More { .. } | Op::Close { .. }, _) => Err(Failure::code(codes::CLOSED)),
             (Op::Cancel { .. }, _) => continue,
             (_, None) => Err(Failure::code(codes::NO_CONNECTION)),
-            (Op::Tables, Some(d)) => d.tables().map(|t| json!({ "tables": t })),
-            (Op::Columns { schema, table }, Some(d)) => d.columns(&schema, &table).map(|c| json!({ "columns": c })),
+            (Op::Tables, Some(d)) => {
+                let tables = d.tables().map(|t| json!({ "tables": t }));
+                check_lost(d.as_mut(), tables)
+            }
+            (Op::Columns { schema, table }, Some(d)) => {
+                let columns = d.columns(&schema, &table);
+                check_lost(d.as_mut(), columns)
+            }
             (Op::Query { sql, page }, Some(d)) => {
                 let mut pager = Pager::new(id, page.unwrap_or(500), idle, rx, control);
                 let result = if control.start(id) {
-                    d.query(&sql, &mut pager)
+                    let result = d.query(&sql, &mut pager);
+                    check_lost(d.as_mut(), result)
                 } else {
                     Err(Failure::cancelled())
                 };

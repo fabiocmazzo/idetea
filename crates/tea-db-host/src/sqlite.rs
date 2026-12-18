@@ -50,7 +50,13 @@ impl Driver for Sqlite {
     fn columns(&mut self, schema: &str, table: &str) -> Result<Value, Failure> {
         let mut st = self
             .0
-            .prepare("select name, type, \"notnull\", pk from pragma_table_info(?1, ?2)")
+            .prepare(
+                // A coluna de destino vem nula quando a chave aponta para a chave primária da outra tabela.
+                "select c.name, c.type, c.\"notnull\", c.pk,
+                        (select f.\"table\" || coalesce('.' || f.\"to\", '') from pragma_foreign_key_list(?1, ?2) f
+                         where f.\"from\" = c.name collate nocase limit 1)
+                 from pragma_table_info(?1, ?2) c",
+            )
             .map_err(fail)?;
         let rows = st
             .query_map([table, schema], |r| {
@@ -59,10 +65,27 @@ impl Driver for Sqlite {
                     "type": r.get::<_, String>(1)?,
                     "nullable": !r.get::<_, bool>(2)?,
                     "key": r.get::<_, i64>(3)? > 0,
+                    "references": r.get::<_, Option<String>>(4)?,
                 }))
             })
             .map_err(fail)?;
-        rows.collect::<Result<Vec<_>, _>>().map(Value::from).map_err(fail)
+        let columns = rows.collect::<Result<Vec<_>, _>>().map_err(fail)?;
+        // Uma expressão indexada não tem nome de coluna.
+        let mut st = self
+            .0
+            .prepare(
+                "select i.name, i.\"unique\", (select json_group_array(coalesce(x.name, '…')) from pragma_index_info(i.name, ?2) x)
+                 from pragma_index_list(?1, ?2) i order by 1",
+            )
+            .map_err(fail)?;
+        let rows = st
+            .query_map([table, schema], |r| {
+                let columns: Value = serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or_default();
+                Ok(json!({ "name": r.get::<_, String>(0)?, "unique": r.get::<_, bool>(1)?, "columns": columns }))
+            })
+            .map_err(fail)?;
+        let indexes = rows.collect::<Result<Vec<_>, _>>().map_err(fail)?;
+        Ok(json!({ "columns": columns, "indexes": indexes }))
     }
 
     fn query(&mut self, sql: &str, pager: &mut Pager<'_>) -> Result<Option<u64>, Failure> {

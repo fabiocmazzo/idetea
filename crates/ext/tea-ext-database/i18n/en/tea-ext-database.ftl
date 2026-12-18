@@ -39,7 +39,7 @@ database-password-ask = Do not keep
 database-password-env = Environment variable
 database-password-stored = saved; leave empty to keep it
 database-password-keychain-hint = The password does not go into the configuration file.
-database-password-ask-hint = Used only to test now. The IDE does not keep it.
+database-password-ask-hint = The IDE asks once each time it is opened, and does not keep it. Here, it is only used for the test.
 database-password-env-hint = The name of the variable. The IDE reads the value from the environment it was opened in.
 database-tls = Encryption (TLS)
 database-tls-verify = On, checking the server
@@ -75,3 +75,68 @@ database-error-keychain = The system keychain did not answer: { $error }. Unlock
 database-error-env = The variable { $name } does not exist in the environment the IDE was opened in.
 database-error-host = The process that talks to the database stopped: { $error }
 database-error-file = The connections file could not be read or written: { $error }
+cmd-database-run = Database: run the statement at the cursor or the selection
+cmd-database-cancel = Database: cancel the query
+cmd-database-pick = Database: choose the connection of this file
+database-results = Results
+database-no-results = Run a statement from a .sql file to see the result here.
+database-pick = Choose the connection
+database-no-connection = No connection
+database-no-statement = Put the cursor on an SQL statement, or select one.
+database-not-sql = Open a .sql file, or select the SQL to run.
+database-new-query = New query…
+database-refresh = Refresh the tree
+database-disconnect = Disconnect
+database-connect = Connect
+database-retry = Try again
+database-ask-password = The password for this connection. Kept until the IDE closes.
+database-loading = Loading…
+database-no-tables = No tables.
+database-no-match = No table with this name.
+database-filter-tables = Filter tables
+database-more-tables = { $count ->
+    [one] { $count } more table; use the filter.
+   *[other] { $count } more tables; use the filter.
+}
+database-index = index
+database-unique-index = unique index
+database-browse-rows = See the rows
+database-copy-name = Copy the name
+database-run = Run
+database-running = Running… { $time }
+database-cancelling = Cancelling… { $time }
+database-cancelled = Cancelled.
+database-busy = { $name } is still running a query. Wait or cancel it.
+database-done = Done
+database-rows = { $count ->
+    [one] { $count } row
+   *[other] { $count } rows
+}
+database-rows-partial = { $count ->
+    [one] First row; there are more
+   *[other] First { $count } rows; there are more
+}
+database-affected = { $count ->
+    [one] { $count } row changed
+   *[other] { $count } rows changed
+}
+database-more-rows = { $count } more rows
+database-too-much = the grid is full; save to a file to get the rest
+database-cut = { $count ->
+    [one] { $count } value was over 64 KB and was cut
+   *[other] { $count } values were over 64 KB and were cut
+}
+database-save-as = Save as
+database-saving-rows = Saving… { $count } rows, { $time }
+database-saved = { $file }: { $count } rows saved.
+database-saved-partial = { $file }: only the { $count } rows in the grid. Run it again to save the whole result.
+database-save-failed = Could not save: { $error }
+database-danger-where = Change every row in { $name }? The statement has no WHERE.
+database-danger-drop = Delete this in { $name }?
+database-danger-more = { $count ->
+    [one] … and { $count } more line
+   *[other] … and { $count } more lines
+}
+database-error-closed = The result was closed. Run it again to see more.
+database-error-params = The statement has parameters ($1, ?). Replace them with values.
+database-error-lost = The connection to the server dropped. Try again to reconnect.

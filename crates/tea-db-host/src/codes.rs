@@ -18,3 +18,5 @@ pub const BAD_CA: &str = "bad_ca";
 pub const CERTIFICATE: &str = "certificate";
 /// O servidor não oferece TLS.
 pub const NO_TLS: &str = "no_tls";
+/// A conexão com o servidor caiu: só conectando de novo.
+pub const LOST: &str = "lost";

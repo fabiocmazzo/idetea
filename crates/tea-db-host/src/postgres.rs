@@ -135,6 +135,11 @@ impl Postgres {
 }
 
 impl Driver for Postgres {
+    fn lost(&mut self) -> bool {
+        // Quem nota a queda é a tarefa da conexão, que só anda dentro do `block_on`.
+        self.rt.block_on(self.client.simple_query("")).is_err() || self.client.is_closed()
+    }
+
     fn version(&mut self) -> Result<String, Failure> {
         let rows = self.list("select current_setting('server_version')", &[])?;
         Ok(format!("PostgreSQL {}", rows[0].get::<_, String>(0)))
@@ -157,14 +162,18 @@ impl Driver for Postgres {
 
     fn columns(&mut self, schema: &str, table: &str) -> Result<Value, Failure> {
         let rows = self.list(
-            "select a.attname::text, format_type(a.atttypid, a.atttypmod), not a.attnotnull, coalesce(a.attnum = any(i.indkey), false)
+            "select a.attname::text, format_type(a.atttypid, a.atttypmod), not a.attnotnull, coalesce(a.attnum = any(i.indkey), false),
+                    (select f.relname::text || '.' || fa.attname::text
+                     from pg_constraint k join pg_class f on f.oid = k.confrelid
+                     join pg_attribute fa on fa.attrelid = f.oid and fa.attnum = k.confkey[array_position(k.conkey, a.attnum)]
+                     where k.conrelid = c.oid and k.contype = 'f' and a.attnum = any(k.conkey) order by k.conname limit 1)
              from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
              left join pg_index i on i.indrelid = c.oid and i.indisprimary
              where n.nspname = $1::text and c.relname = $2::text and a.attnum > 0 and not a.attisdropped
              order by a.attnum",
             &[&schema, &table],
         )?;
-        Ok(rows
+        let columns: Vec<Value> = rows
             .iter()
             .map(|r| {
                 json!({
@@ -172,9 +181,23 @@ impl Driver for Postgres {
                     "type": r.get::<_, String>(1),
                     "nullable": r.get::<_, bool>(2),
                     "key": r.get::<_, bool>(3),
+                    "references": r.get::<_, Option<String>>(4),
                 })
             })
-            .collect())
+            .collect();
+        let rows = self.list(
+            "select x.relname::text, i.indisunique,
+                    (select array_agg(pg_get_indexdef(i.indexrelid, n::int, true) order by n) from generate_series(1, i.indnkeyatts) n)
+             from pg_index i join pg_class x on x.oid = i.indexrelid join pg_class c on c.oid = i.indrelid
+             join pg_namespace s on s.oid = c.relnamespace
+             where s.nspname = $1::text and c.relname = $2::text order by 1",
+            &[&schema, &table],
+        )?;
+        let indexes: Vec<Value> = rows
+            .iter()
+            .map(|r| json!({ "name": r.get::<_, String>(0), "unique": r.get::<_, bool>(1), "columns": r.get::<_, Vec<String>>(2) }))
+            .collect();
+        Ok(json!({ "columns": columns, "indexes": indexes }))
     }
 
     fn query(&mut self, sql: &str, pager: &mut Pager<'_>) -> Result<Option<u64>, Failure> {
