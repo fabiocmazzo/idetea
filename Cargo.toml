@@ -39,6 +39,7 @@ tea-ext-ui = { path = "crates/ext/tea-ext-ui" }
 tea-skills = { path = "crates/tea-skills" }
 tea-table = { path = "crates/tea-table" }
 tea-pty-host = { path = "crates/tea-pty-host" }
+tea-db-host = { path = "crates/tea-db-host" }
 tea-editor = { path = "crates/tea-editor" }
 tea-lsp = { path = "crates/tea-lsp" }
 tea-dap = { path = "crates/tea-dap" }
@@ -48,6 +49,7 @@ tea-ext-statusbar = { path = "crates/ext/tea-ext-statusbar" }
 tea-ext-search = { path = "crates/ext/tea-ext-search" }
 tea-ext-problems = { path = "crates/ext/tea-ext-problems" }
 tea-ext-memory = { path = "crates/ext/tea-ext-memory" }
+tea-ext-database = { path = "crates/ext/tea-ext-database" }
 tea-ext-terminal = { path = "crates/ext/tea-ext-terminal" }
 tea-ext-git = { path = "crates/ext/tea-ext-git" }
 tea-ext-debug = { path = "crates/ext/tea-ext-debug" }

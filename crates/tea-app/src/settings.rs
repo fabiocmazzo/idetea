@@ -545,6 +545,7 @@ fn describe(id: &str) -> String {
         "preview" => fl!("ext-preview"),
         "calls" => fl!("ext-calls"),
         "interfaces" => fl!("ext-interfaces"),
+        "database" => fl!("ext-database"),
         _ => String::new(),
     }
 }

@@ -113,6 +113,9 @@ calls = { enabled = true, slot = "bottom" }
 preview = { enabled = true, slot = "right" }
 # Interfaces que um agente escreve em .idetea/ui/ (docs/interfaces/formato.md).
 interfaces = { enabled = true, slot = "right" }
+# Conexões com PostgreSQL, MySQL, MariaDB e SQLite (RFC 0032). Desligada por padrão. Elas ficam em connections.toml,
+# ao lado deste arquivo; as senhas, no chaveiro do sistema.
+database = { enabled = false, slot = "left" }
 
 # Pedidos de terminal dos agentes (.idetea/agents/, docs/terminais-de-agente.md). Cada pedido é confirmado,
 # menos os desta lista, que rodam direto. Só vale neste arquivo (o do usuário): no config do projeto é ignorado,

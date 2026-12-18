@@ -171,6 +171,15 @@ fn main() -> iced::Result {
             std::process::exit(tea_skills::run(&args, &cwd));
         }
         cli::Cli::PtyHost(args) => std::process::exit(tea_pty_host::run(&args)),
+        cli::Cli::DbHost => {
+            #[cfg(feature = "ext-database")]
+            std::process::exit(tea_ext_database::run_host());
+            #[cfg(not(feature = "ext-database"))]
+            {
+                eprintln!("idetea: compilada sem a extensão de banco de dados (feature ext-database)");
+                std::process::exit(2);
+            }
+        }
         cli::Cli::Mascot(args) => {
             cli_language(&cwd);
             std::process::exit(mascot::run_cli(&args, &cwd));
@@ -357,6 +366,8 @@ fn builtin_extensions() -> Vec<Box<dyn AnyExtension>> {
     list.push(Box::new(tea_ext_ui::UiExtension::new()));
     #[cfg(feature = "ext-memory")]
     list.push(Box::new(tea_ext_memory::MemoryExtension::new()));
+    #[cfg(feature = "ext-database")]
+    list.push(Box::new(tea_ext_database::DatabaseExtension::new()));
     list
 }
 

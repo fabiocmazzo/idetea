@@ -241,13 +241,25 @@ O que o protótipo ensinou:
 - **Cada consulta em somente leitura roda numa transação que é sempre desfeita.** Nenhuma das 16 instruções testadas
   (`COMMIT` no meio, `SET`, `DO`, `set_config`…) escreveu. Continua valendo o limite da seção Segurança: uma função do
   banco com efeito externo não é barrada.
-- **Um resultado aberto segura a transação no PostgreSQL**, o que atrapalha o `VACUUM` do servidor. Falta fechá-lo
-  depois de um tempo parado.
+- **Um resultado aberto segura a transação no PostgreSQL**, o que atrapalha o `VACUUM` do servidor. Por isso ele fecha
+  sozinho depois de 5 minutos parado.
 - **A primeira página pode demorar por causa do banco.** `generate_series` no `FROM` levou 7 s para a primeira linha.
   A tela precisa mostrar o tempo e o botão de cancelar desde o começo.
 
-**Falta para a entrega 1a:** TLS (até lá, o protótipo só conecta nesta máquina), MySQL, fechar resultado parado, o
-formulário e o chaveiro.
+**2026-12-18: entrega 1a** (extensão `tea-ext-database`, desligada por padrão).
+
+- **`db-host` com MySQL e MariaDB**, pelo mesmo desenho. Cancelar usa `KILL QUERY` noutra conexão. Nos dois, nenhuma das
+  18 instruções testadas em somente leitura escreveu.
+- **TLS** conferindo o certificado por padrão, sem conferir, ou desligado (o padrão para um servidor nesta máquina). As
+  autoridades são as da Mozilla (`webpki-roots`) mais um `.pem` que você indica; as instaladas no sistema não contam.
+- **`idetea db-host`** é o próprio executável da IDE. A senha só passa pela entrada dele, nunca pelos argumentos.
+- **Formulário** numa aba do editor, com teste antes de salvar. Colar uma URL preenche os campos e a tira da tela.
+- **Conexões em `connections.toml`**, ao lado do `config.toml` do usuário, e nunca no config do projeto: um repositório
+  clonado não pode apontar uma conexão sua para outro servidor. Editar pela IDE mantém os comentários.
+- **Senha no chaveiro, guardada por usuário e servidor**, não pelo nome da conexão. Mudar o endereço no arquivo não manda
+  a senha guardada para o novo servidor. As outras opções são uma variável de ambiente ou não guardar.
+
+O acesso dos agentes ainda não aparece no formulário: entra com a entrega 1c, que é quem o usa.
 
 ## Fontes
 
