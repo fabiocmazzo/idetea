@@ -3,7 +3,7 @@ name = "tea-db-host"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "idetea db-host: uma conexão de banco num processo à parte (RFC 0032). Protótipo, ainda fora da IDE."
+description = "idetea db-host: uma conexão de banco num processo à parte (RFC 0032)."
 
 [dependencies]
 serde.workspace = true
@@ -11,4 +11,8 @@ serde_json.workspace = true
 rusqlite = { version = "0.44", features = ["bundled", "column_decltype"] }
 tokio = { version = "1", features = ["rt", "net", "time"] }
 tokio-postgres = "0.7"
+tokio-postgres-rustls = { version = "0.14", features = ["ring"] }
+mysql = { version = "28", default-features = false, features = ["minimal-rust", "rustls-tls-ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
 futures-util = { version = "0.3", default-features = false }

@@ -4,17 +4,20 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use serde_json::{Value, json};
 
-use crate::{Connect, Control, Driver, Failure, Pager};
+use crate::{codes, Connect, Control, Driver, Failure, Pager};
 
 pub(crate) struct Sqlite(Connection);
 
 fn fail(e: rusqlite::Error) -> Failure {
-    Failure { cancelled: e.sqlite_error_code() == Some(ErrorCode::OperationInterrupted), message: e.to_string() }
+    if e.sqlite_error_code() == Some(ErrorCode::OperationInterrupted) {
+        return Failure::cancelled();
+    }
+    Failure::raw(e.to_string())
 }
 
 impl Sqlite {
     pub(crate) fn open(c: &Connect, control: &Control) -> Result<Self, Failure> {
-        let path = c.path.as_deref().ok_or("falta o arquivo do banco")?;
+        let path = c.path.as_deref().filter(|p| !p.is_empty()).ok_or(Failure::code(codes::NO_PATH))?;
         // Sem CREATE: um caminho errado é um erro, não um banco novo e vazio. Sem URI: um `?mode=` não muda o acesso.
         let access = if c.read_only { OpenFlags::SQLITE_OPEN_READ_ONLY } else { OpenFlags::SQLITE_OPEN_READ_WRITE };
         let db = Connection::open_with_flags(path, access | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(fail)?;
@@ -93,7 +96,7 @@ impl Driver for Sqlite {
 }
 
 /// `\x` e os bytes em hexadecimal, como o PostgreSQL mostra um `bytea`.
-fn hex(b: &[u8]) -> String {
+pub(crate) fn hex(b: &[u8]) -> String {
     use std::fmt::Write;
     let mut s = String::with_capacity(2 + b.len() * 2);
     s.push_str("\\x");

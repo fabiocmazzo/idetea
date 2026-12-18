@@ -1,14 +1,11 @@
 //! `idetea db-host` (RFC 0032): uma conexão de banco por processo, para um driver que trava não derrubar a IDE.
 //!
-//! Protótipo, para testar o protocolo, as páginas, o cancelamento e a memória. A IDE ainda não o usa, e ele só fala
-//! com PostgreSQL nesta máquina, porque ainda não tem TLS.
-//!
 //! Uma linha JSON por pedido (stdin) e por resposta (stdout), com o mesmo `id`. A senha vem no `connect`, nunca nos
 //! argumentos do processo, que qualquer um vê no `ps`.
 //!
 //! | `op` | campos | resposta |
 //! | --- | --- | --- |
-//! | `connect` | `kind`, `path` ou `host`/`port`/`user`/`password`/`database`, `read_only` (padrão: sim) | `version` |
+//! | `connect` | `kind` (`sqlite`, `postgres`, `mysql`), `path` ou `host`/`port`/`user`/`password`/`database`, `tls` (`verify`, `unverified` ou `off`; padrão: `verify`), `ca`, `read_only` (padrão: sim), `idle_secs` (300) | `version` |
 //! | `tables` | | `tables`: `schema`, `name`, `kind` |
 //! | `columns` | `schema`, `table` | `columns`: `name`, `type`, `nullable`, `key` |
 //! | `query` | `sql`, `page` (500) | `columns`, `rows`, `more`, `cut`, `affected` |
@@ -17,12 +14,18 @@
 //! | `cancel` | `query` | interrompe; a consulta responde com `cancelled: true` |
 //!
 //! Cada célula é um texto ou `null`: um `bigint` ou um `numeric` não perde dígitos virando número de JSON. O resultado
-//! fica aberto entre as páginas, e as linhas seguintes ficam no banco. Outro pedido com um resultado aberto o fecha.
+//! fica aberto entre as páginas, e as linhas seguintes ficam no banco. Outro pedido com um resultado aberto o fecha, e
+//! `idle_secs` sem pedir mais também: aberto, ele segura uma transação no servidor.
+//!
+//! Um erro tem `error` (a mensagem do banco) e, quando é do próprio host, `code`, que a IDE traduz ([`codes`]).
 //! O fim do stdin (a IDE fechou) cancela o que estiver rodando e encerra.
 
+pub mod codes;
+mod mysql;
 mod pager;
 mod postgres;
 mod sqlite;
+mod tls;
 
 use std::io::BufRead;
 use std::sync::mpsc;
@@ -61,8 +64,13 @@ pub(crate) struct Connect {
     user: Option<String>,
     password: Option<String>,
     database: Option<String>,
+    #[serde(default)]
+    tls: tls::Mode,
+    /// Certificados a mais em que confiar (PEM), para um servidor com uma autoridade própria.
+    ca: Option<std::path::PathBuf>,
     #[serde(default = "yes")]
     read_only: bool,
+    idle_secs: Option<u64>,
 }
 
 /// Sem a senha, para ela nunca sair num log.
@@ -79,12 +87,22 @@ fn yes() -> bool {
 #[derive(Debug)]
 pub(crate) struct Failure {
     message: String,
-    cancelled: bool,
+    code: Option<&'static str>,
 }
 
-impl<T: Into<String>> From<T> for Failure {
-    fn from(message: T) -> Self {
-        Self { message: message.into(), cancelled: false }
+impl Failure {
+    /// Um erro do host, por um dos [`codes`].
+    pub(crate) fn code(code: &'static str) -> Self {
+        Self { message: code.into(), code: Some(code) }
+    }
+
+    /// Um erro do banco ou do driver, na língua dele.
+    pub(crate) fn raw(message: impl Into<String>) -> Self {
+        Self { message: message.into(), code: None }
+    }
+
+    pub(crate) fn cancelled() -> Self {
+        Self::code(codes::CANCELLED)
     }
 }
 
@@ -102,35 +120,38 @@ fn connect(c: &Connect, control: &Control) -> Result<Box<dyn Driver>, Failure> {
     match c.kind.as_str() {
         "sqlite" => Ok(Box::new(sqlite::Sqlite::open(c, control)?)),
         "postgres" => Ok(Box::new(postgres::Postgres::open(c, control)?)),
-        other => Err(format!("banco desconhecido: \"{other}\"").into()),
+        "mysql" => Ok(Box::new(mysql::Mysql::open(c, control)?)),
+        _ => Err(Failure::code(codes::UNKNOWN_KIND)),
     }
 }
 
 fn work(rx: &mpsc::Receiver<Request>, control: &Control) {
     let mut driver: Option<Box<dyn Driver>> = None;
     let mut next = None;
+    let mut idle = Duration::from_secs(300);
     while let Some(Request { id, op }) = next.take().or_else(|| rx.recv().ok()) {
         let done = match (op, driver.as_mut()) {
             (Op::Connect(c), _) => {
                 // A conexão anterior fecha antes: um processo tem uma só.
                 driver = None;
+                idle = c.idle_secs.map_or(idle, Duration::from_secs);
                 connect(&c, control).and_then(|mut d| {
                     let version = d.version()?;
                     driver = Some(d);
                     Ok(json!({ "version": version }))
                 })
             }
-            (Op::More { .. } | Op::Close { .. }, _) => Err("esse resultado já fechou".into()),
+            (Op::More { .. } | Op::Close { .. }, _) => Err(Failure::code(codes::CLOSED)),
             (Op::Cancel { .. }, _) => continue,
-            (_, None) => Err("sem conexão".into()),
+            (_, None) => Err(Failure::code(codes::NO_CONNECTION)),
             (Op::Tables, Some(d)) => d.tables().map(|t| json!({ "tables": t })),
             (Op::Columns { schema, table }, Some(d)) => d.columns(&schema, &table).map(|c| json!({ "columns": c })),
             (Op::Query { sql, page }, Some(d)) => {
-                let mut pager = Pager::new(id, page.unwrap_or(500), rx, control);
+                let mut pager = Pager::new(id, page.unwrap_or(500), idle, rx, control);
                 let result = if control.start(id) {
                     d.query(&sql, &mut pager)
                 } else {
-                    Err(Failure { message: "cancelada antes de começar".into(), cancelled: true })
+                    Err(Failure::cancelled())
                 };
                 control.stop();
                 next = pager.finish(result);
@@ -143,6 +164,8 @@ fn work(rx: &mpsc::Receiver<Request>, control: &Control) {
 
 /// Atende os pedidos do stdin até ele fechar.
 pub fn run() -> i32 {
+    // Só falha se já houver um provedor, e aí ele serve.
+    let _ = tls::provider().install_default();
     let (tx, rx) = mpsc::channel();
     let control = Control::default();
     let worker = std::thread::spawn({
@@ -166,7 +189,7 @@ pub fn run() -> i32 {
                 }
             }
             // Sem repetir a linha: ela pode ter a senha.
-            Err(e) => send(0, Err(format!("pedido inválido (coluna {})", e.column()).into())),
+            Err(_) => send(0, Err(Failure::code(codes::BAD_REQUEST))),
         }
     }
     drop(tx);

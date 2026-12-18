@@ -1,8 +1,6 @@
 //! O processo inteiro, pelo stdin e stdout dele, como a IDE vai usar.
 //!
-//! Os do PostgreSQL ficam de fora do `cargo test` comum. Para rodar:
-//! `docker run -d --rm --name idetea-db-proto -e POSTGRES_PASSWORD=proto -p 127.0.0.1:55432:5432 postgres:16-alpine`
-//! `cargo test -p tea-db-host -- --include-ignored --test-threads 1`
+//! Os que precisam de um servidor ficam de fora do `cargo test` comum; `servers.sh`, ao lado, diz como rodar.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -208,7 +206,7 @@ fn cancelling(h: &mut Host, forever: &str) {
         let q = h.send(json!({ "op": "query", "sql": forever }));
         std::thread::sleep(Duration::from_millis(wait));
         let (r, took) = h.cancel(q);
-        assert_eq!(r["cancelled"], true, "{r}");
+        assert_eq!(r["code"], "cancelled", "{r}");
         worst = worst.max(took);
         // O cancelamento não sobra para a seguinte.
         assert_eq!(h.sql("select 1")["rows"], json!([["1"]]));
@@ -270,20 +268,27 @@ fn a_huge_cell_is_cut() {
     assert_eq!(r["cut"], json!([[0, 1, 1_000_000]]));
 }
 
-fn pg(read_only: bool) -> Host {
+/// Uma conexão sem TLS com um dos servidores do `servers.sh`.
+fn server(kind: &str, port: u16, read_only: bool) -> Host {
     let mut h = Host::start();
-    let port: u16 = std::env::var("IDETEA_TEST_PG_PORT").map_or(55432, |p| p.parse().unwrap());
-    h.ok(json!({ "op": "connect", "kind": "postgres", "host": "127.0.0.1", "port": port, "user": "postgres",
-        "password": "proto", "database": "postgres", "read_only": read_only }));
+    let (user, database) = if kind == "mysql" { ("root", "loja") } else { ("postgres", "postgres") };
+    h.ok(json!({ "op": "connect", "kind": kind, "host": "127.0.0.1", "port": port, "user": user, "password": "proto",
+        "database": database, "tls": "off", "read_only": read_only }));
     h
 }
 
-// No `select`, e não no `from`: ali o PostgreSQL gera as 50 milhões de linhas antes de mandar a primeira.
+fn pg(read_only: bool) -> Host {
+    server("postgres", 55432, read_only)
+}
+
+/// MySQL e MariaDB.
+const MY: [u16; 2] = [53306, 53307];
+
 const PG_MANY: &str = "select generate_series(1, 50000000), repeat(md5(random()::text), 31)";
 const PG_FOREVER: &str = "select count(*) from generate_series(1, 100000000) a, generate_series(1, 1000) b";
 
 #[test]
-#[ignore = "precisa do PostgreSQL"]
+#[ignore = "precisa do servers.sh"]
 fn pg_values_as_text() {
     let mut h = pg(true);
     let r = h.sql(
@@ -300,11 +305,11 @@ fn pg_values_as_text() {
     assert!(h.sql("explain select 1")["rows"][0][0].as_str().unwrap().contains("Result"));
     assert_eq!(h.sql("select 1 where false")["columns"].as_array().unwrap().len(), 1);
     assert!(h.sql("selec 1")["error"].as_str().unwrap().contains("42601"));
-    assert!(h.sql("select $1::int")["error"].as_str().unwrap().contains("parâmetros"));
+    assert_eq!(h.sql("select $1::int")["code"], "params");
 }
 
 #[test]
-#[ignore = "precisa do PostgreSQL"]
+#[ignore = "precisa do servers.sh"]
 fn pg_read_only_holds() {
     let mut w = pg(false);
     w.ok(json!({ "op": "query", "sql": "drop table if exists proto" }));
@@ -341,7 +346,7 @@ fn pg_read_only_holds() {
 }
 
 #[test]
-#[ignore = "precisa do PostgreSQL"]
+#[ignore = "precisa do servers.sh"]
 fn pg_pages() {
     let mut h = pg(true);
     pages(&mut h, "select * from generate_series(1, 5)");
@@ -349,7 +354,7 @@ fn pg_pages() {
 }
 
 #[test]
-#[ignore = "precisa do PostgreSQL"]
+#[ignore = "precisa do servers.sh"]
 fn pg_cancels() {
     let mut h = pg(true);
     cancelling(&mut h, PG_FOREVER);
@@ -361,7 +366,184 @@ fn pg_cancels() {
 
 #[cfg(target_os = "linux")]
 #[test]
-#[ignore = "precisa do PostgreSQL"]
+#[ignore = "precisa do servers.sh"]
 fn pg_memory_stays_flat() {
     memory(&mut pg(true), PG_MANY, 400);
+}
+
+const MY_MANY: &str = "select a.id, repeat(md5(rand()), 31) from muitos a, muitos b, muitos c";
+const MY_FOREVER: &str = "select count(*) from muitos a, muitos b, muitos c, muitos d where rand() < 2";
+
+fn my(port: u16, read_only: bool) -> Host {
+    let mut w = server("mysql", port, false);
+    for sql in [
+        "create table if not exists muitos (id int primary key)",
+        "insert ignore into muitos with recursive n(i) as (select 1 union all select i + 1 from n where i < 1000) select i from n",
+    ] {
+        w.ok(json!({ "op": "query", "sql": sql }));
+    }
+    server("mysql", port, read_only)
+}
+
+#[test]
+#[ignore = "precisa do servers.sh"]
+fn my_values_as_text() {
+    for port in MY {
+        let mut h = my(port, true);
+        let r = h.sql(
+            "select 18446744073709551615, 12345678901234567890.12345, date'2026-02-03', time'-25:00:01', null, '', 'ação',
+             x'00ff', json_object('a', 1), 0.1e0",
+        );
+        assert_eq!(
+            r["rows"],
+            json!([["18446744073709551615", "12345678901234567890.12345", "2026-02-03", "-25:00:01", null, "", "ação", "\\x00ff", "{\"a\": 1}", "0.1"]]),
+            "{r}"
+        );
+        println!("{port}: {}", r["columns"]);
+        assert_eq!(h.sql("select 1 from muitos where false")["columns"].as_array().unwrap().len(), 1);
+        assert!(h.sql("selec 1")["error"].as_str().unwrap().contains("1064"));
+        assert_eq!(h.sql("select ?")["code"], "params");
+        for sql in ["show tables", "explain select 1", "describe muitos", "show create table muitos", "show variables"] {
+            h.ok(json!({ "op": "query", "sql": sql }));
+        }
+        let t = h.ok(json!({ "op": "tables" }));
+        assert!(t["tables"].as_array().unwrap().contains(&json!({ "schema": "loja", "name": "muitos", "kind": "table" })), "{t}");
+        let c = h.ok(json!({ "op": "columns", "schema": "loja", "table": "muitos" }));
+        assert_eq!((&c["columns"][0]["name"], &c["columns"][0]["nullable"], &c["columns"][0]["key"]), (&json!("id"), &json!(false), &json!(true)));
+    }
+}
+
+#[test]
+#[ignore = "precisa do servers.sh"]
+fn my_read_only_holds() {
+    for port in MY {
+        let mut w = my(port, false);
+        for sql in [
+            "drop table if exists proto, feita",
+            "drop procedure if exists fura",
+            "create table proto (id int primary key) engine = InnoDB",
+            "create procedure fura() begin commit; insert into proto values (20); end",
+        ] {
+            w.ok(json!({ "op": "query", "sql": sql }));
+        }
+        assert_eq!(w.sql("insert into proto values (1)")["affected"], 1);
+        let mut h = my(port, true);
+        for sql in [
+            "insert into proto values (2)",
+            "commit; insert into proto values (3)",
+            "select 1; insert into proto values (4)",
+            "commit",
+            "insert into proto values (5)",
+            "set session transaction read write",
+            "insert into proto values (6)",
+            "start transaction read write",
+            "insert into proto values (7)",
+            "set autocommit = 0",
+            "insert into proto values (8)",
+            "create table feita (id int)",
+            "create table feita as select 1",
+            "truncate table proto",
+            "drop table proto",
+            "call fura()",
+            "delete from proto",
+            "/*! insert into proto values (9) */",
+        ] {
+            println!("{port}: {sql:.60} → {}", h.sql(sql)["error"]);
+        }
+        assert_eq!(w.sql("select id from proto")["rows"], json!([["1"]]));
+        assert_eq!(w.sql("show tables like 'feita'")["rows"], json!([]));
+        assert_eq!(h.sql("select id from proto")["rows"], json!([["1"]]), "a conexão continua servindo");
+    }
+}
+
+#[test]
+#[ignore = "precisa do servers.sh"]
+fn my_pages() {
+    for port in MY {
+        let mut h = my(port, true);
+        pages(&mut h, "select id from muitos where id <= 5");
+        leaving_early(&mut h, MY_MANY);
+    }
+}
+
+#[test]
+#[ignore = "precisa do servers.sh"]
+fn my_cancels() {
+    for port in MY {
+        let mut h = my(port, true);
+        cancelling(&mut h, MY_FOREVER);
+        closing_stdin_ends_it(h, MY_FOREVER);
+        let r = server("mysql", port, true).sql("select count(*) from information_schema.processlist where info like '%muitos d%' and id <> connection_id()");
+        assert_eq!(r["rows"], json!([["0"]]));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "precisa do servers.sh"]
+fn my_memory_stays_flat() {
+    for port in MY {
+        memory(&mut my(port, true), MY_MANY, 400);
+    }
+}
+
+#[test]
+#[ignore = "precisa do servers.sh"]
+fn tls_is_checked() {
+    let ca = std::env::temp_dir().join("idetea-db-test/ca.pem");
+    let encrypted = |kind: &str, h: &mut Host| match kind {
+        "postgres" => h.sql("select ssl from pg_stat_ssl where pid = pg_backend_pid()")["rows"][0][0] == "t",
+        _ => h.sql("show status like 'Ssl_cipher'")["rows"][0][1] != "",
+    };
+    for (kind, port, user) in [("postgres", 55432, "postgres"), ("mysql", MY[0], "root"), ("mysql", MY[1], "root")] {
+        let connect = |host: &str, tls: Value| {
+            let mut h = Host::start();
+            let mut v = json!({ "op": "connect", "kind": kind, "host": host, "port": port, "user": user, "password": "proto" });
+            v.as_object_mut().unwrap().extend(tls.as_object().unwrap().clone());
+            let r = h.ask(v);
+            (r, h)
+        };
+        // Sem dizer nada, confere; e a autoridade dos testes não é conhecida.
+        assert_eq!(connect("localhost", json!({})).0["code"], "certificate", "{kind} {port}");
+        let (r, mut h) = connect("localhost", json!({ "ca": ca }));
+        assert_eq!(r["ok"], true, "{kind} {port}: {r}");
+        assert!(encrypted(kind, &mut h), "{kind} {port}");
+        // O cancelamento usa outra conexão, que também precisa do TLS.
+        cancelling(&mut h, if kind == "mysql" { "select count(*) from information_schema.columns a, information_schema.columns b, information_schema.columns c" } else { PG_FOREVER });
+        // O certificado é de `localhost`.
+        assert_eq!(connect("127.0.0.1", json!({ "ca": ca })).0["code"], "certificate", "{kind} {port}");
+        let (r, mut h) = connect("127.0.0.1", json!({ "tls": "unverified" }));
+        assert_eq!(r["ok"], true, "{kind} {port}: {r}");
+        assert!(encrypted(kind, &mut h), "{kind} {port}");
+        let (_, mut h) = connect("127.0.0.1", json!({ "tls": "off" }));
+        assert!(!encrypted(kind, &mut h), "{kind} {port}");
+        assert_eq!(connect("localhost", json!({ "ca": "/nao/existe.pem" })).0["code"], "bad_ca");
+        let r = connect("localhost", json!({ "tls": "off", "password": "errada" })).0;
+        assert!(r["code"].is_null() && !r["error"].as_str().unwrap().contains("errada"), "{r}");
+        println!("{kind} {port}: {}", r["error"]);
+    }
+}
+
+#[test]
+fn an_idle_result_closes() {
+    let file = File::new("parado");
+    let mut h = Host::start();
+    h.ok(json!({ "op": "connect", "kind": "sqlite", "path": file.0, "idle_secs": 1 }));
+    let q = h.send(json!({ "op": "query", "sql": MANY }));
+    assert_eq!(h.read()["more"], true);
+    assert_eq!(h.ok(json!({ "op": "more", "query": q }))["more"], true);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(h.ask(json!({ "op": "more", "query": q }))["code"], "closed");
+    assert_eq!(h.sql("select 1")["rows"], json!([["1"]]));
+}
+
+#[test]
+fn a_server_that_is_not_there() {
+    // Uma porta que acabou de fechar.
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    for kind in ["postgres", "mysql"] {
+        let r = Host::start().ask(json!({ "op": "connect", "kind": kind, "host": "127.0.0.1", "port": port, "user": "x" }));
+        assert!(!r["error"].as_str().unwrap().is_empty(), "{r}");
+        println!("{kind}: {r}");
+    }
 }

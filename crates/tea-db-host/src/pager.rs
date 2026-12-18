@@ -1,7 +1,7 @@
 //! As páginas de um resultado e o cancelamento, iguais para todos os bancos.
 
 use std::io::Write;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -17,7 +17,7 @@ const PAGE: usize = 4 * 1024 * 1024;
 pub(crate) fn send(id: u64, result: Result<Value, Failure>) {
     let mut v = match result {
         Ok(v) => v,
-        Err(e) => json!({ "error": e.message, "cancelled": e.cancelled }),
+        Err(e) => json!({ "error": e.message, "code": e.code }),
     };
     v["id"] = id.into();
     v["ok"] = v.get("error").is_none().into();
@@ -103,6 +103,7 @@ pub(crate) struct Pager<'a> {
     /// O pedido a responder: a própria consulta ou o último `more`.
     reply: u64,
     limit: usize,
+    idle: Duration,
     columns: Option<Value>,
     rows: Vec<Value>,
     cut: Vec<Value>,
@@ -114,11 +115,12 @@ pub(crate) struct Pager<'a> {
 }
 
 impl<'a> Pager<'a> {
-    pub(crate) fn new(query: u64, limit: usize, rx: &'a Receiver<Request>, control: &'a Control) -> Self {
+    pub(crate) fn new(query: u64, limit: usize, idle: Duration, rx: &'a Receiver<Request>, control: &'a Control) -> Self {
         Self {
             query,
             reply: query,
             limit: limit.clamp(1, 10_000),
+            idle,
             columns: None,
             rows: Vec::new(),
             cut: Vec::new(),
@@ -175,18 +177,18 @@ impl<'a> Pager<'a> {
 
     fn wait(&mut self) -> bool {
         self.control.stop();
-        match self.rx.recv() {
+        match self.rx.recv_timeout(self.idle) {
             Ok(Request { id, op: Op::More { query } }) if query == self.query => {
                 self.reply = id;
                 if self.control.start(query) {
                     return true;
                 }
                 // Cancelada com a página parada: o `more` é quem recebe a resposta.
-                send(id, Err(Failure { message: "cancelada".into(), cancelled: true }));
+                send(id, Err(Failure::cancelled()));
             }
             Ok(Request { id, op: Op::Close { query } }) if query == self.query => send(id, Ok(json!({}))),
             Ok(other) => self.next = Some(other),
-            Err(_) => {}
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
         }
         self.stopped = true;
         false

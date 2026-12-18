@@ -12,9 +12,11 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio::runtime::{Builder, Runtime};
 use tokio_postgres::error::SqlState;
-use tokio_postgres::{CancelToken, Client, Config, NoTls, SimpleQueryMessage};
+use tokio_postgres::config::SslMode;
+use tokio_postgres::{CancelToken, Client, Config, SimpleQueryMessage};
+use tokio_postgres_rustls::MakeRustlsConnect;
 
-use crate::{Connect, Control, Driver, Failure, Pager};
+use crate::{Connect, Control, Driver, Failure, Pager, codes, tls};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -22,11 +24,14 @@ pub(crate) struct Postgres {
     rt: Runtime,
     client: Client,
     cancel: CancelToken,
+    tls: MakeRustlsConnect,
     read_only: bool,
 }
 
 fn fail(e: tokio_postgres::Error) -> Failure {
-    let cancelled = e.code() == Some(&SqlState::QUERY_CANCELED);
+    if e.code() == Some(&SqlState::QUERY_CANCELED) {
+        return Failure::cancelled();
+    }
     let message = match e.as_db_error() {
         Some(db) => {
             let mut m = format!("{} ({})", db.message(), db.code().code());
@@ -36,27 +41,35 @@ fn fail(e: tokio_postgres::Error) -> Failure {
             }
             m
         }
-        None => match std::error::Error::source(&e) {
-            Some(cause) => format!("{e}: {cause}"),
-            None => e.to_string(),
-        },
+        None => {
+            let cause = std::error::Error::source(&e);
+            let tls = cause.and_then(|c| c.downcast_ref::<std::io::Error>()).and_then(|io| io.get_ref());
+            if matches!(tls.and_then(|t| t.downcast_ref()), Some(rustls::Error::InvalidCertificate(_))) {
+                return Failure::code(codes::CERTIFICATE);
+            }
+            let text = cause.map_or_else(|| e.to_string(), |cause| format!("{e}: {cause}"));
+            if text.contains("server does not support TLS") {
+                return Failure::code(codes::NO_TLS);
+            }
+            text
+        }
     };
-    Failure { message, cancelled }
+    Failure::raw(message)
 }
 
 fn runtime() -> Result<Runtime, Failure> {
-    Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string().into())
+    Builder::new_current_thread().enable_all().build().map_err(|e| Failure::raw(e.to_string()))
 }
 
 impl Postgres {
     pub(crate) fn open(c: &Connect, control: &Control) -> Result<Self, Failure> {
         let host = c.host.as_deref().unwrap_or("localhost");
-        if !matches!(host, "localhost" | "127.0.0.1" | "::1") {
-            return Err("o protótipo ainda não tem TLS e só conecta nesta máquina".into());
-        }
+        // Com o TLS desligado o conector existe, mas não é usado.
+        let tls = MakeRustlsConnect::new(tls::client(c)?);
         let mut config = Config::new();
         config.host(host).port(c.port.unwrap_or(5432)).connect_timeout(TIMEOUT).application_name("idetea");
-        config.user(c.user.as_deref().ok_or("falta o usuário")?);
+        config.ssl_mode(if c.tls == tls::Mode::Off { SslMode::Disable } else { SslMode::Require });
+        config.user(c.user.as_deref().filter(|u| !u.is_empty()).ok_or(Failure::code(codes::NO_USER))?);
         if let Some(p) = &c.password {
             config.password(p);
         }
@@ -65,22 +78,23 @@ impl Postgres {
         }
         let rt = runtime()?;
         let client = rt.block_on(async {
-            let (client, connection) = tokio::time::timeout(TIMEOUT, config.connect(NoTls))
+            let (client, connection) = tokio::time::timeout(TIMEOUT, config.connect(tls.clone()))
                 .await
-                .map_err(|_| Failure::from("o servidor não respondeu em 10 s"))?
+                .map_err(|_| Failure::code(codes::TIMEOUT))?
                 .map_err(fail)?;
             tokio::spawn(connection);
             Ok::<_, Failure>(client)
         })?;
         let cancel = client.cancel_token();
         let token = cancel.clone();
+        let connector = tls.clone();
         control.set_interrupt(move || {
             // Numa conexão à parte, como o protocolo pede.
             if let Ok(rt) = runtime() {
-                let _ = rt.block_on(async { tokio::time::timeout(Duration::from_secs(2), token.cancel_query(NoTls)).await });
+                let _ = rt.block_on(async { tokio::time::timeout(Duration::from_secs(2), token.cancel_query(connector.clone())).await });
             }
         });
-        Ok(Self { rt, client, cancel, read_only: c.read_only })
+        Ok(Self { rt, client, cancel, tls, read_only: c.read_only })
     }
 
     fn run(&self, sql: &str, pager: &mut Pager<'_>) -> Result<Option<u64>, Failure> {
@@ -88,7 +102,7 @@ impl Postgres {
         // colunas mesmo sem linhas.
         let st = self.rt.block_on(self.client.prepare(sql)).map_err(fail)?;
         if !st.params().is_empty() {
-            return Err("a consulta tem parâmetros ($1); troque pelos valores".into());
+            return Err(Failure::code(codes::PARAMS));
         }
         if !st.columns().is_empty() {
             pager.columns(st.columns().iter().map(|c| json!({ "name": c.name(), "type": c.type_().name() })).collect());
@@ -102,7 +116,7 @@ impl Postgres {
                     if !pager.row((0..row.len()).map(|i| row.get(i).map(Cow::Borrowed))) {
                         // Sem cancelar, o servidor mandaria o resto antes de aceitar outro pedido.
                         self.rt.block_on(async {
-                            let _ = tokio::time::timeout(Duration::from_secs(2), self.cancel.cancel_query(NoTls)).await;
+                            let _ = tokio::time::timeout(Duration::from_secs(2), self.cancel.cancel_query(self.tls.clone())).await;
                             while let Some(Ok(_)) = stream.next().await {}
                         });
                         return Ok(None);
