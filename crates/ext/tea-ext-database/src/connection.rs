@@ -269,6 +269,9 @@ impl Store {
     }
 
     fn edit(&self, change: impl FnOnce(&mut Table)) -> Result<(), String> {
+        // Salvar roda fora da thread da interface, e apagar, nela: sem esperar a vez, uma mudança desfaria a outra.
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
         // Um arquivo que não dá para ler não é reescrito.
         self.load()?;
         let text = self.text()?;
@@ -394,6 +397,18 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(s.path()).unwrap().permissions().mode() & 0o777, 0o600);
         }
+    }
+
+    #[test]
+    fn saves_at_the_same_time_do_not_lose_each_other() {
+        let s = store("juntas");
+        std::thread::scope(|scope| {
+            for i in 0..16 {
+                let s = &s;
+                scope.spawn(move || s.save(None, &Connection { name: format!("c{i}"), ..Connection::default() }).unwrap());
+            }
+        });
+        assert_eq!(s.load().unwrap().len(), 16);
     }
 
     #[test]
