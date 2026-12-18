@@ -94,7 +94,12 @@ nav.main small { font-size: 0.8em; }
 .btn.primary:hover { background: var(--tea-strong); color: #1a1208; }
 .btn:hover { color: var(--text); border-color: var(--muted); }
 .btn.small { padding: 7px 12px; font-size: 14px; line-height: 1.2; border-radius: 8px; }
-.actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.store-badge { display: inline-block; line-height: 0; border-radius: 6px; }
+.store-badge img { display: block; width: auto; height: 44px; }
+.actions .store-badge img { height: 52px; }
+.store-badge:hover { filter: brightness(1.15); }
+.card .store-badge, li > .store-badge { display: block; width: max-content; margin: 10px 0; }
 .note { color: var(--muted); font-size: 14.5px; }
 
 .eyebrow {

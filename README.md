@@ -22,6 +22,10 @@
 </p>
 
 <p align="center">
+  <a href="https://apps.microsoft.com/detail/9nt6zpn5mhdh"><img src="assets/ms-store/en.svg" alt="Download from the Microsoft Store" height="44"></a>
+</p>
+
+<p align="center">
   <b>English</b> · <a href="README.pt-BR.md">Português</a> · <a href="README.es.md">Español</a> ·
   <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> ·
   <a href="README.ja.md">日本語</a> · <a href="README.zh-CN.md">中文（简体）</a><br>
@@ -158,6 +162,9 @@ cd idetea-${VERSION}-aarch64-macos
 There is no Intel Mac build yet.
 
 **Windows (x86_64).**
+
+<a href="https://apps.microsoft.com/detail/9nt6zpn5mhdh"><img src="assets/ms-store/en.svg" alt="Download from the Microsoft Store" height="44"></a>
+
 The simplest way is the [Microsoft Store](https://apps.microsoft.com/detail/9nt6zpn5mhdh), signed and with automatic updates. Without the Store:
 Download and run
 [IDE_TEA-0.27.1-x86_64-setup.exe](https://github.com/fabiocmazzo/idetea/releases/download/v0.27.1/IDE_TEA-0.27.1-x86_64-setup.exe),

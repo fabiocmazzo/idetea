@@ -22,6 +22,10 @@
 </p>
 
 <p align="center">
+  <a href="https://apps.microsoft.com/detail/9nt6zpn5mhdh"><img src="assets/ms-store/ja.svg" alt="Microsoft Store からダウンロード" height="44"></a>
+</p>
+
+<p align="center">
   <a href="README.md">English</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.es.md">Español</a> ·
   <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> ·
   <b>日本語</b> · <a href="README.zh-CN.md">中文（简体）</a><br>
@@ -148,6 +152,9 @@ cd idetea-${VERSION}-aarch64-macos
 Intel Mac 向けのビルドはまだありません。
 
 **Windows (x86_64).**
+
+<a href="https://apps.microsoft.com/detail/9nt6zpn5mhdh"><img src="assets/ms-store/ja.svg" alt="Microsoft Store からダウンロード" height="44"></a>
+
 いちばん簡単なのは [Microsoft Store](https://apps.microsoft.com/detail/9nt6zpn5mhdh) です（署名済み、自動更新）。Store を使わない場合:
 
 [IDE_TEA-0.27.1-x86_64-setup.exe](https://github.com/fabiocmazzo/idetea/releases/download/v0.27.1/IDE_TEA-0.27.1-x86_64-setup.exe)

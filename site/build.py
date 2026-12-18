@@ -2,7 +2,7 @@
 """Monta o site em uma pasta (padrão: target/site), só com a biblioteca padrão.
 
 - copia site/ (menos este script e os templates);
-- traz de assets/ o ícone, o GIF antigo, o pôster, o GIF curto, o mp4 da demo e os vídeos de funcionalidades;
+- traz de assets/ o ícone, o GIF antigo, o pôster, o GIF curto, o mp4 da demo e os vídeos de funcionalidades e os selos da Microsoft Store;
 - gera features.html a partir de docs/features.md (a lista fica num lugar só).
 
 Uso: python3 site/build.py [pasta]
@@ -385,6 +385,7 @@ def main() -> None:
     ]
     for name in assets:
         shutil.copy(ROOT / "assets" / name, out / "img" / name)
+    shutil.copytree(ROOT / "assets" / "ms-store", out / "img" / "ms-store")
     for lang_id in FEATURES_LOCALES:
         page = features_page(lang_id)
         if page is None:
