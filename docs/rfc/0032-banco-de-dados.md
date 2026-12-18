@@ -1,6 +1,7 @@
 # RFC 0032 — Banco de dados: consultar sem sair da IDE, com drivers sob demanda
 
-- **Status:** direção aprovada no painel em 2026-12-18 (ver [Decisões](#decisões)). Nada implementado.
+- **Status:** direção aprovada no painel em 2026-12-18 (ver [Decisões](#decisões)). Protótipo do
+  `db-host` feito (ver [Andamento](#andamento)); nada na IDE ainda.
 - **Origem:** pedido em 2026-12-18: conexão com banco de dados no estilo do DataGrip, começando por alguns bancos
   relacionais, e a possibilidade de baixar drivers sob demanda.
 - **Revê:** a seção "Banco de dados (fora)" da [RFC 0020](0020-tabelas.md).
@@ -219,6 +220,34 @@ Pelo painel, em 2026-12-18:
 5. **Pedido no comentário:** uma camada para os agentes consultarem as bases configuradas, e um painel visual para
    configurar, que o agente também possa usar. As duas entraram na etapa 1.
 6. **Acesso dos agentes** numa conexão nova: "Perguntar" (no chat, no mesmo dia).
+
+## Andamento
+
+**2026-12-18: protótipo do `db-host`** (`crates/tea-db-host`), com SQLite e PostgreSQL, sem tela e fora do binário da
+IDE. O desenho se confirmou. Medido no Linux x86_64, com o PostgreSQL 16 num contêiner na mesma máquina:
+
+| O quê | SQLite | PostgreSQL |
+|---|---|---|
+| Memória do processo após 200 mil linhas (~1 KB cada), em páginas de 500 | 6 MB | 5 MB |
+| Cancelar uma consulta sem fim (pior caso) | < 1 ms | 35 a 78 ms |
+| Largar um resultado de 50 milhões de linhas (sem fim, no SQLite) e rodar outra | < 1 ms | 3 ms |
+| Encerrar com uma consulta rodando | 50 ms | 50 ms, e o servidor para também |
+
+O que o protótipo ensinou:
+
+- **PostgreSQL pelo protocolo simples.** As células chegam como texto, iguais às do `psql`, para qualquer tipo. O
+  estendido manda binário e pediria um leitor por tipo. A instrução é preparada antes, o que recusa várias de uma vez.
+- **Páginas sem cursor nem `LIMIT`:** a IDE para de ler e o servidor para de mandar. Vale também para `SHOW` e `EXPLAIN`.
+- **Cada consulta em somente leitura roda numa transação que é sempre desfeita.** Nenhuma das 16 instruções testadas
+  (`COMMIT` no meio, `SET`, `DO`, `set_config`…) escreveu. Continua valendo o limite da seção Segurança: uma função do
+  banco com efeito externo não é barrada.
+- **Um resultado aberto segura a transação no PostgreSQL**, o que atrapalha o `VACUUM` do servidor. Falta fechá-lo
+  depois de um tempo parado.
+- **A primeira página pode demorar por causa do banco.** `generate_series` no `FROM` levou 7 s para a primeira linha.
+  A tela precisa mostrar o tempo e o botão de cancelar desde o começo.
+
+**Falta para a entrega 1a:** TLS (até lá, o protótipo só conecta nesta máquina), MySQL, fechar resultado parado, o
+formulário e o chaveiro.
 
 ## Fontes
 
