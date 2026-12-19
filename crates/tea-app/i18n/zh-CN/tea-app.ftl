@@ -331,6 +331,7 @@ cli-usage =
       status [--json]  本项目里打开的IDE正在显示什么（选项卡、更改、光标）
       open <file[:line[:column]]>  已打开的IDE显示该文件，并把光标放到位
       history [--json]  你在界面面板里回答过的内容（--name、--since、--last N、--all）
+      db <list|schema|query|add>  智能体在你批准后查询 IDE 中配置的数据库（单独运行 idetea db 查看用法）
       mascot <状态> [--text "…"]  更新IDE吉祥物（idle、working、thinking、attention、celebrating、error、sleeping、clear、status）；setup-hooks 安装 Claude Code 钩子
       -h, --help     显示此帮助
       -V, --version  显示版本

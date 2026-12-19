@@ -332,6 +332,7 @@ cli-usage =
       status [--json]  was die in diesem Projekt geöffnete IDE zeigt (Registerkarten, Änderungen, Cursor)
       open <Datei[:Zeile[:Spalte]]>  die geöffnete IDE zeigt die Datei, mit dem Cursor an der Stelle
       history [--json]  was Sie im Bereich Interfaces geantwortet haben (--name, --since, --last N, --all)
+      db <list|schema|query|add>  ein Agent fragt die in der IDE eingerichteten Datenbanken ab, mit Ihrer Zustimmung (nur idetea db: Verwendung)
       mascot <Zustand> [--text "…"]  aktualisiert das IDE-Maskottchen (idle, working, thinking, attention, celebrating, error, sleeping, clear, status); setup-hooks richtet Claude-Code-Hooks ein
       -h, --help     diese Hilfe anzeigen
       -V, --version  die Version anzeigen

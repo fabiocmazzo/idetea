@@ -202,7 +202,7 @@ pub fn apply(root: &Path, problems: &[Problem]) -> std::io::Result<Vec<String>> 
     if !teach_files.is_empty() {
         // Só os arquivos velhos: um bloco de uma IDE mais nova não volta atrás.
         let plan: Vec<teach::Change> =
-            teach::plan(root, teach::INSTRUCTIONS)?.into_iter().filter(|c| c.newer.is_none() && teach_files.contains(&c.name)).collect();
+            teach::plan(root, teach::INSTRUCTIONS, teach::database_on(root))?.into_iter().filter(|c| c.newer.is_none() && teach_files.contains(&c.name)).collect();
         teach::apply(&plan)?;
     }
     Ok(done)

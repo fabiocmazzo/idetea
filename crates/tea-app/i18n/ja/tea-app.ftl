@@ -328,6 +328,7 @@ cli-usage =
       status [--json]  このプロジェクトで開いている IDE の表示 (タブ、変更、カーソル)
       open <file[:line[:column]]>  開いている IDE がファイルを表示し、カーソルを置く
       history [--json]  インターフェース パネルでの回答 (--name、--since、--last N、--all)
+      db <list|schema|query|add>  エージェントが IDE に設定したデータベースを、承認を得て照会します (idetea db だけで使い方)
       mascot <state> [--text "…"]  IDE のマスコットを更新 (idle、working、thinking、attention、celebrating、error、sleeping、clear、status)。setup-hooks は Claude Code のフックを入れる
       -h, --help     このヘルプを表示
       -V, --version  バージョンを表示

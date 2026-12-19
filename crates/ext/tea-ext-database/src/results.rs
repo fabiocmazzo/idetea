@@ -19,7 +19,8 @@ pub const PAGE: usize = 500;
 /// Quanto texto a grade segura na memória. Daí em diante, só salvando em arquivo.
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Format {
     Csv,
     Tsv,
@@ -38,13 +39,13 @@ impl Format {
     }
 
     /// Nulo e texto vazio ficam iguais no CSV e no TSV; o JSONL os distingue.
-    fn header(self, names: &[String], out: &mut String) {
+    pub fn header(self, names: &[String], out: &mut String) {
         if self != Format::Jsonl {
             self.line(names, &[], &names.iter().cloned().map(Some).collect::<Vec<_>>(), out);
         }
     }
 
-    fn line(self, names: &[String], numeric: &[bool], row: &[Option<String>], out: &mut String) {
+    pub fn line(self, names: &[String], numeric: &[bool], row: &[Option<String>], out: &mut String) {
         match self {
             Format::Csv => {
                 for (i, cell) in row.iter().enumerate() {
@@ -101,14 +102,14 @@ impl Format {
 }
 
 /// O tipo é um número (o nome que cada banco dá)?
-fn is_numeric(kind: &str) -> bool {
+pub fn is_numeric(kind: &str) -> bool {
     let k = kind.to_lowercase();
     let word: &str = k.split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or_default();
     matches!(word, "int" | "integer" | "bigint" | "smallint" | "mediumint" | "tinyint" | "numeric" | "decimal" | "float" | "double" | "real")
 }
 
 /// Nomes sem repetir: um `join` traz dois `id`, e cada linha vira um objeto.
-fn unique_names(columns: &[Column]) -> Vec<String> {
+pub fn unique_names(columns: &[Column]) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(columns.len());
     for c in columns {
         let base = if c.name.is_empty() { "?" } else { c.name.as_str() };

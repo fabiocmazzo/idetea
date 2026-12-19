@@ -619,7 +619,7 @@ impl UiExtension {
     }
 
     fn ask_teach(&self, ctx: &mut Context) {
-        match teach::plan(&self.root, Self::teach_text()) {
+        match teach::plan(&self.root, Self::teach_text(), teach::database_on(&self.root)) {
             Ok(plan) if plan.is_empty() => ctx.notify(fl!("ui-teach-up-to-date")),
             Ok(plan) => {
                 let files: Vec<String> = plan
@@ -750,7 +750,7 @@ impl UiExtension {
 
     fn teach(&self, ctx: &mut Context) {
         // Calcula de novo: o arquivo pode ter mudado enquanto o diálogo estava aberto.
-        let result = teach::plan(&self.root, Self::teach_text()).and_then(|plan| teach::apply(&plan).map(|()| plan));
+        let result = teach::plan(&self.root, Self::teach_text(), teach::database_on(&self.root)).and_then(|plan| teach::apply(&plan).map(|()| plan));
         match result {
             Ok(plan) => {
                 for c in &plan {

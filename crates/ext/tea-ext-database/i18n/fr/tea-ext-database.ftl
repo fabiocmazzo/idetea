@@ -140,3 +140,71 @@ database-danger-more = { $count ->
 database-error-closed = Le résultat a été fermé. Exécutez de nouveau pour en voir plus.
 database-error-params = L'instruction a des paramètres ($1, ?). Remplacez-les par des valeurs.
 database-error-lost = La connexion au serveur a été coupée. Réessayez pour vous reconnecter.
+## Agentes (entrega 1c)
+database-agents = Agents
+database-agents-off = Désactivé
+database-agents-ask = Demander
+database-agents-read = Lecture autorisée
+database-agents-off-hint = Les agents ne connaissent pas cette connexion.
+database-agents-ask-hint = Chaque requête attend votre accord. Le résultat va à l'agent et à son fournisseur.
+database-agents-read-hint = Les requêtes de lecture s'exécutent sans demander, et le résultat va à l'agent et à son fournisseur. Le plus sûr est un utilisateur de la base en lecture seule.
+database-agents-read-writes-hint = Ne vaut qu'avec « lecture seule » activé. Sur cette connexion, chaque requête attend toujours votre accord.
+database-form-proposed = Proposée par { $who }. Vérifiez l'adresse avant de saisir le mot de passe.
+database-agent-notify = { $who } demande l'accès à la base : { $name }
+database-agent-wants-query = { $who } veut interroger { $name }
+database-agent-wants-write = { $who } veut ÉCRIRE dans { $name }
+database-agent-wants-schema = { $who } veut voir les tables de { $name }
+database-agent-wants-add = { $who } propose la connexion { $name }
+database-agent-reason = Motif, selon l'agent : { $reason }
+database-agent-schema-note = Noms et types seulement, sans données. Valable pour cette connexion jusqu'à la fermeture de l'IDE.
+database-agent-query-note = Jusqu'à { $count } lignes vont à l'agent et à son fournisseur.
+database-agent-write-note = La modification est immédiate, et l'IDE ne peut pas l'annuler.
+database-agent-no-where = Sans WHERE : modifie toutes les lignes.
+database-agent-drop = Supprime des données ou des structures de la base.
+database-agent-allow = Autoriser
+database-agent-refuse = Refuser
+database-agent-review = Vérifier…
+database-agent-running = { $who } interroge { $name }…
+database-agent-log = Requêtes des agents
+database-agent-copy-sql = Copier le SQL
+database-agent-clear-log = Vider la liste
+database-agent-failed = erreur
+database-agent-was-refused = refusée
+database-ago-now = à l'instant
+database-ago-minutes = il y a { $n } min
+database-ago-hours = il y a { $n } h
+database-ago-days = il y a { $n } j
+database-agent-unknown = Aucune connexion "{ $name }" pour les agents. Pour les voir : idetea db list
+database-agent-read-only = "{ $name }" est en lecture seule. Seul l'utilisateur peut changer cela.
+database-agent-exists = Une connexion nommée "{ $name }" existe déjà.
+database-agent-refused = L'utilisateur a refusé.
+database-agent-cancelled = L'utilisateur a annulé.
+database-agent-saved = Connexion enregistrée.
+database-agent-no-table = Aucune table "{ $table }".
+database-agent-many-tables = Il y en a plusieurs ; indiquez le schéma : { $tables }
+database-agent-too-long = La requête a dépassé { $seconds } s et a été annulée.
+database-agent-too-big = demande trop grande
+database-agent-invalid = Demande non valide : { $error }
+db-bad-arg = idetea db : argument non valide : { $arg }
+db-missing = idetea db : il manque { $what }
+db-url-password = idetea db : l'URL contient un mot de passe. Retirez-le : l'utilisateur le saisit dans l'IDE.
+db-waiting = idetea db : en attente de l'IDE. S'il le demande, l'utilisateur approuve dans le panneau Base de données.
+db-no-ide = idetea db : aucun IDE n'a répondu dans { $root }. Il doit être ouvert dans ce projet, avec l'extension de base de données activée.
+db-timeout = idetea db : pas de réponse à temps ; la demande a été retirée.
+db-lost = idetea db : l'IDE s'est fermé avant de répondre.
+db-more = idetea db : seulement les { $count } premières lignes ; il y en a d'autres (--limit, ou filtrez dans le SQL)
+db-usage =
+    Utilisation : idetea db <commande>. L'IDE doit être ouvert dans le projet, et l'utilisateur approuve chaque requête, sauf s'il a autorisé la connexion.
+
+      list
+          les connexions, une par ligne (JSON) : name, kind, read_only et access
+      schema <connection> [table]
+          les tables, ou les colonnes, clés et index de l'une d'elles
+      query <connection> <sql|-> [--limit N] [--format jsonl|csv|tsv] [--max-time 60] [--write]
+          exécute une instruction et affiche les lignes (JSONL ; 200 au plus, ou --limit jusqu'à 10000). - lit le SQL sur l'entrée. Sans --write, rien n'est enregistré
+      add <name> --kind postgres|mysql|sqlite [--host H] [--port N] [--database D] [--user U]
+          --tls verify|unverified|off, --ca file.pem, --password-env VAR; --path file.db; --url URL
+          propose une connexion ; l'utilisateur la vérifie, saisit le mot de passe et l'enregistre
+
+    Partout : --reason "pourquoi" (lu par l'utilisateur), --source <qui demande>, --timeout <secondes> (600)
+    Codes de sortie : 0 ok, 1 erreur de la base, 2 demande non valide, 3 IDE fermé, 4 pas de réponse, 5 refusée ou annulée par l'utilisateur, 6 l'IDE s'est fermé entre-temps

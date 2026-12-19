@@ -4,7 +4,7 @@ use iced::widget::{Column, button, column, container, pick_list, row, text, text
 use iced::{Element, Fill, Subscription, Task, keyboard};
 
 use crate::client::{Problem, Tested};
-use crate::connection::{Connection, Kind, PasswordFrom, Tls, is_local};
+use crate::connection::{Access, Connection, Kind, PasswordFrom, Tls, is_local};
 use crate::secret::Secret;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +37,7 @@ pub enum Msg {
     PasswordFrom(PasswordFrom),
     Tls(Tls),
     ReadOnly(bool),
+    Agents(Access),
     Browse(Field),
     Picked(Field, String),
     Tab { back: bool },
@@ -75,6 +76,8 @@ pub struct Form {
     missing: Vec<(Field, String)>,
     work: Work,
     passed: Option<Tested>,
+    /// O pedido e o nome do agente que propôs esta conexão.
+    agent: Option<(String, String)>,
 }
 
 pub fn focus_first<T: Send + 'static>() -> Task<T> {
@@ -107,6 +110,7 @@ impl Form {
             missing: Vec::new(),
             work: Work::Idle,
             passed: None,
+            agent: None,
         }
     }
 
@@ -120,6 +124,17 @@ impl Form {
 
     pub fn copied(c: Connection) -> Self {
         Self::with(None, c, true)
+    }
+
+    /// Uma conexão proposta por um agente. O que protege a pessoa vem sempre no padrão, peça ele o que pedir.
+    pub fn proposed(c: Connection, request: String, who: String) -> Self {
+        let c = Connection { read_only: true, agents: Access::default(), ..c };
+        Self { agent: Some((request, who)), ..Self::with(None, c, true) }
+    }
+
+    /// O pedido que abriu este formulário.
+    pub fn agent(&self) -> Option<&String> {
+        self.agent.as_ref().map(|(id, _)| id)
     }
 
     pub fn title(&self) -> String {
@@ -141,7 +156,7 @@ impl Form {
     pub fn same_as(&self, other: &Form) -> bool {
         match (&self.original, &other.original) {
             (Some(a), Some(b)) => a.name == b.name,
-            (None, None) => self.start == other.start,
+            (None, None) => self.start == other.start && self.agent == other.agent,
             _ => false,
         }
     }
@@ -258,7 +273,7 @@ impl Form {
             self.c.name.clone()
         };
         self.port = c.port.map(|p| p.to_string()).unwrap_or_default();
-        self.c = Connection { name, read_only: self.c.read_only, password: self.c.password, password_env: self.c.password_env.clone(), ..c };
+        self.c = Connection { name, read_only: self.c.read_only, agents: self.c.agents, password: self.c.password, password_env: self.c.password_env.clone(), ..c };
         if let Some(p) = password {
             self.password = p;
             if self.c.password == PasswordFrom::Env {
@@ -340,6 +355,9 @@ impl Form {
             Msg::ReadOnly(on) => {
                 self.c.read_only = on;
                 self.touched();
+            }
+            Msg::Agents(a) => {
+                self.c.agents = a;
             }
             Msg::Browse(field) => {
                 return Task::future(async move {
@@ -446,6 +464,9 @@ impl Form {
         let title = if self.original.is_some() { fl!("database-form-edit") } else { fl!("database-form-new") };
         let mut out = column![text(title).size(18)].spacing(14).padding(24).max_width(640).width(Fill);
 
+        if let Some((_, who)) = &self.agent {
+            out = out.push(text(fl!("database-form-proposed", who = who.clone())).size(13).style(text::warning).width(Fill));
+        }
         let url = text_input("postgres://usuario@servidor:5432/banco", &self.url)
             .id(Field::Url.id())
             .on_input(|s| Msg::Edit(Field::Url, s))
@@ -480,6 +501,14 @@ impl Form {
         let read_only = toggler(c.read_only).label(fl!("database-read-only")).text_size(13).spacing(8).on_toggle(Msg::ReadOnly);
         let hint = text(hint).size(11).width(Fill).style(if c.read_only { text::secondary } else { text::warning });
         out = out.push(column![read_only, hint].spacing(4));
+        let agents = pick_list(AccessChoice::ALL, Some(AccessChoice(c.agents)), |a| Msg::Agents(a.0)).text_size(13).padding([7, 10]).width(Fill);
+        let hint = match c.agents {
+            Access::Off => fl!("database-agents-off-hint"),
+            Access::Ask => fl!("database-agents-ask-hint"),
+            Access::Read if !c.read_only => fl!("database-agents-read-writes-hint"),
+            Access::Read => fl!("database-agents-read-hint"),
+        };
+        out = out.push(self.labelled(&[], fl!("database-agents"), agents.into(), Some(hint)));
 
         let saving = matches!(self.work, Work::Saving(_));
         let testing = matches!(self.work, Work::Testing(_));
@@ -491,16 +520,17 @@ impl Form {
         ]
         .spacing(8)
         .align_y(iced::Center);
-        out = out.push(buttons);
-        out = match &self.work {
-            Work::Idle if !self.missing.is_empty() => out.push(text(fl!("database-check-fields")).size(12).style(text::danger)),
-            Work::Idle => out,
-            Work::Testing(_) => out.push(text(fl!("database-testing")).size(12).style(text::secondary)),
-            Work::Saving(_) => out.push(text(fl!("database-saving")).size(12).style(text::secondary)),
-            Work::Tested(result) => out.push(crate::result_line(result)),
-            Work::Failed(p) => out.push(text(crate::problem_text(p)).size(12).style(text::danger).width(Fill)),
+        // Fora da rolagem: com o painel de baixo aberto o formulário não cabe, e uma mudança sem o "Salvar" à vista se perde.
+        let foot = column![buttons].spacing(8).padding([12, 24]).max_width(640).width(Fill);
+        let foot = match &self.work {
+            Work::Idle if !self.missing.is_empty() => foot.push(text(fl!("database-check-fields")).size(12).style(text::danger)),
+            Work::Idle => foot,
+            Work::Testing(_) => foot.push(text(fl!("database-testing")).size(12).style(text::secondary)),
+            Work::Saving(_) => foot.push(text(fl!("database-saving")).size(12).style(text::secondary)),
+            Work::Tested(result) => foot.push(crate::result_line(result)),
+            Work::Failed(p) => foot.push(text(crate::problem_text(p)).size(12).style(text::danger).width(Fill)),
         };
-        container(tea_core::style::scrollable(out)).width(Fill).height(Fill).into()
+        column![container(tea_core::style::scrollable(out)).width(Fill).height(Fill), foot].into()
     }
 }
 
@@ -517,6 +547,23 @@ impl std::fmt::Display for PasswordChoice {
             PasswordFrom::Keychain => fl!("database-password-keychain"),
             PasswordFrom::Ask => fl!("database-password-ask"),
             PasswordFrom::Env => fl!("database-password-env"),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AccessChoice(Access);
+
+impl AccessChoice {
+    const ALL: [Self; 3] = [Self(Access::Off), Self(Access::Ask), Self(Access::Read)];
+}
+
+impl std::fmt::Display for AccessChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&match self.0 {
+            Access::Off => fl!("database-agents-off"),
+            Access::Ask => fl!("database-agents-ask"),
+            Access::Read => fl!("database-agents-read"),
         })
     }
 }

@@ -87,6 +87,29 @@ impl PasswordFrom {
     }
 }
 
+/// O que os agentes podem fazer numa conexão. Só a pessoa muda.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Access {
+    /// Nem sabem dela.
+    Off,
+    /// Cada consulta espera a aprovação.
+    #[default]
+    Ask,
+    /// Leem sem perguntar. Só vale com a conexão em somente leitura.
+    Read,
+}
+
+impl Access {
+    pub fn id(self) -> &'static str {
+        match self {
+            Access::Off => "off",
+            Access::Ask => "ask",
+            Access::Read => "read",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct Connection {
@@ -108,6 +131,7 @@ pub struct Connection {
     pub password_env: String,
     /// Ausente vale como ligado: uma conexão nunca fica aberta para escrita por esquecimento.
     pub read_only: bool,
+    pub agents: Access,
 }
 
 impl Default for Connection {
@@ -125,6 +149,7 @@ impl Default for Connection {
             password: PasswordFrom::default(),
             password_env: String::new(),
             read_only: true,
+            agents: Access::default(),
         }
     }
 }
@@ -143,6 +168,11 @@ impl Connection {
     /// arquivo não manda a senha guardada para outro servidor.
     pub fn account(&self) -> String {
         format!("{}://{}@{}:{}", self.kind.id(), self.user, self.host, self.port())
+    }
+
+    /// O acesso que vale para os agentes agora.
+    pub fn access(&self) -> Access {
+        if self.agents == Access::Read && !self.read_only { Access::Ask } else { self.agents }
     }
 
     /// Onde ela vai dar, em uma linha.
@@ -339,6 +369,7 @@ impl Store {
             set("password", text(c.password.id(), !sqlite));
             set("password_env", text(&c.password_env, !sqlite && c.password == PasswordFrom::Env));
             set("read_only", Some(c.read_only.into()));
+            set("agents", Some(c.agents.id().into()));
         })
     }
 

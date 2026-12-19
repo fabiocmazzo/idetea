@@ -66,6 +66,8 @@ pub enum Cli {
     PtyHost(Vec<String>),
     /// `idetea db-host`: o processo que fala com um banco de dados (RFC 0032). A IDE o abre; não é para usar à mão.
     DbHost,
+    /// `idetea db …`: um agente consulta os bancos configurados na IDE, com a aprovação do usuário (RFC 0032).
+    Db(Vec<String>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -129,6 +131,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>, cwd: &Path, env_no_splash
     }
     if args.peek().is_some_and(|a| a == "db-host") {
         return Cli::DbHost;
+    }
+    if args.peek().is_some_and(|a| a == "db") {
+        args.next();
+        return Cli::Db(args.map(|a| a.to_string_lossy().into_owned()).collect());
     }
     if args.peek().is_some_and(|a| a == "mascot") {
         args.next();

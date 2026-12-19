@@ -129,7 +129,7 @@ fn fill(req: &Request, model: &models::Model, name: &str, cache: &Path) -> Resul
     std::fs::write(req.dir.join("AGENTS.md"), agents_head(name, model, &req.description)).map_err(|e| e.to_string())?;
     // O Claude Code lê o CLAUDE.md; os outros agentes, o AGENTS.md.
     std::fs::write(req.dir.join("CLAUDE.md"), "@AGENTS.md\n").map_err(|e| e.to_string())?;
-    let plan = teach::plan(&req.dir, teach::INSTRUCTIONS).map_err(|e| e.to_string())?;
+    let plan = teach::plan(&req.dir, teach::INSTRUCTIONS, teach::database_on(&req.dir)).map_err(|e| e.to_string())?;
     teach::apply(&plan).map_err(|e| e.to_string())?;
     done.push(fl!("new-done-agents"));
     store::prepare(&req.dir).map_err(|e| e.to_string())?;
