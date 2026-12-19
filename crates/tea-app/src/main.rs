@@ -1056,8 +1056,33 @@ impl App {
                         self.active_bottom = Some(self.panels.len() - 1);
                     }
                 }
-                Request::RegisterCommand { id, title } => self.commands.push(CommandInfo { id, title }),
+                Request::RegisterCommand { id, title } => {
+                    if id == "database.run" {
+                        tea_editor::set_sql_runner(true);
+                    }
+                    self.commands.push(CommandInfo { id, title });
+                }
                 Request::RunCommand(id) => tasks.push(self.run_command(&id)),
+                Request::ReadEditor => {
+                    let editor = self.editor();
+                    if self.active_is_ext() || self.showing_welcome() || editor.is_image() {
+                        continue;
+                    }
+                    let (line, column) = editor.cursor();
+                    let event = CoreEvent::EditorText(tea_core::EditorText {
+                        path: editor.path().map(Path::to_path_buf),
+                        text: editor.text().into(),
+                        line,
+                        column,
+                        selection: editor.selection().map(|(_, _, text)| text),
+                    });
+                    self.editor_mut().focus();
+                    tasks.push(self.call_ext(ext, |e, ctx| e.on_event(&event, ctx)));
+                }
+                Request::StatusItem(item) => {
+                    let source = self.extensions[ext].id().to_string();
+                    tasks.push(self.broadcast(CoreEvent::StatusItem { source, item }));
+                }
                 Request::Notify(msg) => tasks.push(self.notify(msg)),
                 Request::SendToAgent(text) => tasks.push(self.send_to_agent(text)),
                 Request::PanelVisibility { id, visible } => {
@@ -3032,6 +3057,11 @@ impl App {
         if default_slot == Slot::Status {
             return default_slot;
         }
+        // Uma extensão com o painel principal de lado e outro embaixo (os resultados do banco): o config move o
+        // principal.
+        if default_slot == Slot::Bottom && self.panels.iter().find(|p| p.ext == ext).is_some_and(|p| p.default_slot != Slot::Bottom) {
+            return default_slot;
+        }
         self.config.extension(self.extensions[ext].id()).slot.unwrap_or(default_slot)
     }
 
@@ -4527,6 +4557,8 @@ impl App {
             return Task::none();
         }
         match command {
+            // A extensão vem desligada: sem ela, o atalho não é nada, e não um erro.
+            Some(id) if id == "database.run" && !self.commands.iter().any(|c| c.id == id) => Task::none(),
             Some(id) => self.run_command(&id),
             None => Task::none(),
         }
@@ -5738,7 +5770,7 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), CORE_COMMANDS.len(), "ids repetidos");
 
-        let ext_commands = ["filetree.toggle", "filetree.reveal", "search.focus", "search.replace", "search.next", "search.prev", "problems.focus", "problems.next", "terminal.focus", "terminal.next", "terminal.prev", "terminal.split", "git.focus", "outline.toggle", "preview.toggle", "tasks.run", "tasks.rerun"];
+        let ext_commands = ["filetree.toggle", "filetree.reveal", "search.focus", "search.replace", "search.next", "search.prev", "problems.focus", "problems.next", "terminal.focus", "terminal.next", "terminal.prev", "terminal.split", "git.focus", "outline.toggle", "preview.toggle", "tasks.run", "tasks.rerun", "database.run"];
         let cfg = Config::from_layers(&[("padrão".into(), config::DEFAULT_CONFIG.into())]);
         let (keymap, errors) = tea_core::keymap::Keymap::from_pairs(cfg.keys.iter().map(|(k, c)| (k.as_str(), c.as_str())));
         assert!(errors.is_empty(), "{errors:?}");

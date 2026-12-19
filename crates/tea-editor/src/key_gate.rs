@@ -23,13 +23,14 @@ pub struct KeyGate<'a, Message, Theme, Renderer> {
     ctrl: Option<CtrlKeys<'a, Message>>,
     /// Avisa quando o Shift é apertado ou solto (a tabela estende a seleção de linhas com ele).
     shift: Option<Box<dyn Fn(bool) -> Message + 'a>>,
+    ctrl_enter: bool,
 }
 
 type CtrlKeys<'a, Message> = Box<dyn Fn(&str, bool) -> Option<Message> + 'a>;
 
 impl<'a, Message, Theme, Renderer> KeyGate<'a, Message, Theme, Renderer> {
     pub fn new(content: impl Into<Element<'a, Message, Theme, Renderer>>) -> Self {
-        Self { content: content.into(), intercept: None, ctrl: None, shift: None }
+        Self { content: content.into(), intercept: None, ctrl: None, shift: None, ctrl_enter: false }
     }
 
     /// Intercepta Ctrl+letra (só quando `active`): a vista de tabela usa para copiar e desfazer.
@@ -37,6 +38,12 @@ impl<'a, Message, Theme, Renderer> KeyGate<'a, Message, Theme, Renderer> {
         if active {
             self.ctrl = Some(Box::new(f));
         }
+        self
+    }
+
+    /// Ctrl+Enter é da IDE (rodar a instrução de um `.sql`) e não chega ao widget.
+    pub fn pass_ctrl_enter(mut self, on: bool) -> Self {
+        self.ctrl_enter = on;
         self
     }
 
@@ -139,6 +146,14 @@ where
             && [key, modified_key].into_iter().any(
                 |k| matches!(k, keyboard::Key::Character(c) if matches!(c.to_lowercase().as_str(), "." | "k" | "j")),
             )
+        {
+            return;
+        }
+        if self.ctrl_enter
+            && let Event::Keyboard(keyboard::Event::KeyPressed { key: keyboard::Key::Named(Named::Enter), modifiers, .. }) = event
+            && modifiers.command()
+            && !modifiers.alt()
+            && !modifiers.shift()
         {
             return;
         }

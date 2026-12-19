@@ -244,6 +244,8 @@ enabled = true
 "ctrl+shift+r" = "tasks.rerun"
 "ctrl+shift+a" = "agents.launch"
 "ctrl+l" = "agents.send_context"
+# Roda a instrução do cursor ou a seleção num arquivo .sql (com a extensão "database" ligada).
+"ctrl+enter" = "database.run"
 "ctrl+shift+g" = "git.focus"
 "ctrl+," = "settings.open"
 "ctrl+q" = "app.quit"

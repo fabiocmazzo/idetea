@@ -174,7 +174,15 @@ Off by default: turn on **database** in Settings, Extensions. Design and limits:
 [rfc/0032-banco-de-dados.md](rfc/0032-banco-de-dados.md) (in Portuguese).
 
 - **Connections** to PostgreSQL, MySQL, MariaDB and SQLite, in the Database panel on the left. The form opens in an
-  editor tab, fills itself from a pasted URL and tests the connection before you save. Running queries comes next.
+  editor tab, fills itself from a pasted URL and tests the connection before you save.
+- **Schema tree:** click a connection to see its schemas, tables, columns, keys and indexes. "See the rows" in a table's
+  menu opens its content.
+- **Run SQL** from any `.sql` file with `Ctrl+Enter`: the statement at the cursor, or the selection. Each file remembers
+  its connection, always shown in the status bar (click to change). You can cancel a running query.
+- **Results** in the bottom panel, read-only: sort, filter, copy, 500 rows at a time. Save as CSV, TSV or JSONL writes the
+  whole result without running the query again.
+- **Asks first** when the connection can write and the statement is an `UPDATE` or `DELETE` without `WHERE`, a `DROP` or
+  a `TRUNCATE`.
 - **Passwords** go to the system keychain (Secret Service, macOS Keychain, Windows Credential Manager), come from an
   environment variable, or are not kept. They never go into a file. Connections are in `connections.toml`, next to
   your user config; a project cannot define or change them.

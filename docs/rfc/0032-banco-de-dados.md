@@ -261,6 +261,28 @@ O que o protótipo ensinou:
 
 O acesso dos agentes ainda não aparece no formulário: entra com a entrega 1c, que é quem o usa.
 
+**2026-12-18: entrega 1b.**
+
+- **Árvore** no painel: schemas, tabelas, colunas (com chave primária e para onde aponta a estrangeira) e índices. Cada
+  nível é pedido ao abrir. Com muitas tabelas, aparece um filtro.
+- **Dois processos por conexão**, um para a árvore e outro para as consultas, cada um só quando preciso. Num só, abrir
+  uma tabela fecharia o resultado aberto ou esperaria uma consulta longa. O custo é uma segunda conexão no servidor.
+- **Rodar:** `Ctrl+Enter` num `.sql` roda a instrução do cursor ou a seleção. Numa linha em branco entre duas, nada
+  roda: rodar a errada pode custar caro. No resto da IDE e no terminal, `Ctrl+Enter` continua como era.
+- **A conexão de cada arquivo** é escolhida uma vez e fica no estado do usuário, não no projeto. Ela aparece na barra de
+  status, e um clique a troca.
+- **Resultado** embaixo, um por conexão, na grade da RFC 0020 em modo só leitura: ordenar, filtrar e copiar. Mais linhas
+  a pedido, 500 por vez, até 16 MB de texto na memória.
+- **Salvar** em CSV, TSV ou JSONL traz o resultado inteiro, sem rodar a consulta de novo: o resto vai do banco direto
+  para o arquivo. O arquivo só aparece com o nome dele quando termina. Valores acima de 64 KB saem cortados, com aviso.
+- **Perguntar antes** (só com escrita ligada): `update` e `delete` sem `where`, `drop` e `truncate`. É uma rede para
+  distração: uma função do banco pode fazer o mesmo sem essas palavras.
+- **Conexão que cai** (servidor reiniciado, tempo parado) é reconhecida, e o próximo pedido conecta de novo.
+- **Senha não guardada** é pedida uma vez no painel e vale até fechar a IDE.
+
+Ficou de fora: rodar o arquivo inteiro e transações abertas entre instruções. Com escrita ligada, cada instrução vale na
+hora.
+
 ## Fontes
 
 - [Microsoft Store Policies](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies) (10.2.2 e 10.2.3)

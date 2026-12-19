@@ -39,7 +39,7 @@ database-password-ask = Ne pas garder
 database-password-env = Variable d'environnement
 database-password-stored = enregistré ; laissez vide pour le garder
 database-password-keychain-hint = Le mot de passe ne va pas dans le fichier de configuration.
-database-password-ask-hint = Sert seulement à tester maintenant. L'IDE ne le garde pas.
+database-password-ask-hint = L'IDE le demande une fois à chaque ouverture et ne le garde pas. Ici, il ne sert qu'au test.
 database-password-env-hint = Le nom de la variable. L'IDE lit la valeur dans l'environnement où il a été ouvert.
 database-tls = Chiffrement (TLS)
 database-tls-verify = Activé, en vérifiant le serveur
@@ -75,3 +75,68 @@ database-error-keychain = Le trousseau du système n'a pas répondu : { $error }
 database-error-env = La variable { $name } n'existe pas dans l'environnement où l'IDE a été ouvert.
 database-error-host = Le processus qui parle à la base de données s'est arrêté : { $error }
 database-error-file = Le fichier des connexions n'a pas pu être lu ou écrit : { $error }
+cmd-database-run = Base de données : exécuter l'instruction du curseur ou la sélection
+cmd-database-cancel = Base de données : annuler la requête
+cmd-database-pick = Base de données : choisir la connexion de ce fichier
+database-results = Résultats
+database-no-results = Exécutez une instruction d'un fichier .sql pour voir le résultat ici.
+database-pick = Choisir la connexion
+database-no-connection = Aucune connexion
+database-no-statement = Placez le curseur sur une instruction SQL, ou sélectionnez-en une.
+database-not-sql = Ouvrez un fichier .sql, ou sélectionnez le SQL à exécuter.
+database-new-query = Nouvelle requête…
+database-refresh = Actualiser l'arborescence
+database-disconnect = Se déconnecter
+database-connect = Se connecter
+database-retry = Réessayer
+database-ask-password = Le mot de passe de cette connexion. Gardé jusqu'à la fermeture de l'IDE.
+database-loading = Chargement…
+database-no-tables = Aucune table.
+database-no-match = Aucune table de ce nom.
+database-filter-tables = Filtrer les tables
+database-more-tables = { $count ->
+    [one] { $count } table de plus ; utilisez le filtre.
+   *[other] { $count } tables de plus ; utilisez le filtre.
+}
+database-index = index
+database-unique-index = index unique
+database-browse-rows = Voir les lignes
+database-copy-name = Copier le nom
+database-run = Exécuter
+database-running = Exécution… { $time }
+database-cancelling = Annulation… { $time }
+database-cancelled = Annulée.
+database-busy = { $name } exécute encore une requête. Attendez ou annulez-la.
+database-done = Terminé
+database-rows = { $count ->
+    [one] { $count } ligne
+   *[other] { $count } lignes
+}
+database-rows-partial = { $count ->
+    [one] Première ligne ; il y en a d'autres
+   *[other] { $count } premières lignes ; il y en a d'autres
+}
+database-affected = { $count ->
+    [one] { $count } ligne modifiée
+   *[other] { $count } lignes modifiées
+}
+database-more-rows = { $count } lignes de plus
+database-too-much = la grille est pleine ; enregistrez dans un fichier pour avoir le reste
+database-cut = { $count ->
+    [one] { $count } valeur dépassait 64 Ko et a été coupée
+   *[other] { $count } valeurs dépassaient 64 Ko et ont été coupées
+}
+database-save-as = Enregistrer en
+database-saving-rows = Enregistrement… { $count } lignes, { $time }
+database-saved = { $file } : { $count } lignes enregistrées.
+database-saved-partial = { $file } : seulement les { $count } lignes de la grille. Exécutez de nouveau pour enregistrer tout le résultat.
+database-save-failed = Impossible d'enregistrer : { $error }
+database-danger-where = Modifier toutes les lignes dans { $name } ? L'instruction n'a pas de WHERE.
+database-danger-drop = Supprimer ceci dans { $name } ?
+database-danger-more = { $count ->
+    [one] … et { $count } ligne de plus
+   *[other] … et { $count } lignes de plus
+}
+database-error-closed = Le résultat a été fermé. Exécutez de nouveau pour en voir plus.
+database-error-params = L'instruction a des paramètres ($1, ?). Remplacez-les par des valeurs.
+database-error-lost = La connexion au serveur a été coupée. Réessayez pour vous reconnecter.

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use iced::widget::{button, container, row, text, tooltip};
 use iced::{Element, Task, Theme};
 use tea_core::icons::{Icon, icon};
-use tea_core::{Context, CoreEvent, EditorStatus, Extension, PanelId, Severity, Slot};
+use tea_core::{Context, CoreEvent, EditorStatus, Extension, PanelId, Severity, Slot, StatusItem};
 
 const PANEL: PanelId = PanelId("bar");
 /// Linhas de uma notificação longa no tooltip (o resto fica de fora).
@@ -35,6 +35,8 @@ pub enum Message {
     OpenProblems,
     /// Clique no encoding: Reabrir com… / Salvar com… (RFC 0021).
     Encoding,
+    /// Clique no texto de uma extensão: roda o comando dela.
+    Run(String),
 }
 
 #[derive(Default)]
@@ -46,6 +48,8 @@ pub struct StatusBarExtension {
     counts: HashMap<(PathBuf, String), (usize, usize)>,
     /// fonte → texto da atividade.
     activity: BTreeMap<String, String>,
+    /// extensão → texto fixo dela.
+    items: BTreeMap<String, StatusItem>,
 }
 
 impl StatusBarExtension {
@@ -102,6 +106,10 @@ impl Extension for StatusBarExtension {
                     self.activity.remove(source);
                 }
             },
+            CoreEvent::StatusItem { source, item } => match item {
+                Some(item) => drop(self.items.insert(source.clone(), item.clone())),
+                None => drop(self.items.remove(source)),
+            },
             _ => {}
         }
         Task::none()
@@ -111,6 +119,7 @@ impl Extension for StatusBarExtension {
         match message {
             Message::OpenProblems => ctx.run_command("problems.focus"),
             Message::Encoding => ctx.run_command("file.encoding"),
+            Message::Run(command) => ctx.run_command(command),
         }
         Task::none()
     }
@@ -150,9 +159,16 @@ impl Extension for StatusBarExtension {
         } else {
             line.into()
         };
+        let items = row(self.items.values().map(|item| {
+            let label = row![icon(item.icon).size(13), text(&item.text).size(size)].spacing(4).align_y(iced::Center);
+            let button = button(label).on_press(Message::Run(item.command.clone())).style(button::text).padding([0, 4]);
+            tea_core::icons::with_tip(button, item.tip.clone())
+        }))
+        .spacing(8);
         row![
             notification,
             text(activity).size(size).style(text::secondary),
+            items,
             text(modified).size(size),
             problems,
             text(fl!("status-position", line = s.line, column = s.column)).size(size),

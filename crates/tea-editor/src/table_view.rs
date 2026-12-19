@@ -110,6 +110,8 @@ pub struct TableView {
     error: Option<String>,
     /// A célula a escolher quando a tabela for relida (a linha ou a coluna que acabou de entrar).
     pending: Option<(RowRef, usize)>,
+    /// Só para ler (o resultado de uma consulta): estas são as colunas, mesmo sem nenhuma linha.
+    fixed: Option<Vec<String>>,
     scroll: (f32, f32),
     viewport: f32,
     /// O tamanho da fonte do editor (o editor atualiza antes de cada mensagem), para saber a altura das linhas.
@@ -140,6 +142,7 @@ impl TableView {
             custom: Vec::new(),
             error: None,
             pending: None,
+            fixed: None,
             scroll: (0.0, 0.0),
             viewport: 600.0,
             font_size: 14.0,
@@ -152,6 +155,14 @@ impl TableView {
         view
     }
 
+    /// Uma tabela só para ler, de um JSONL em que todo objeto tem estas colunas.
+    pub fn read_only(columns: Vec<String>, jsonl: &str) -> Self {
+        let mut view = Self::new(Format::Jsonl, "", 0);
+        view.fixed = Some(columns);
+        view.reload(jsonl, 0);
+        view
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -160,6 +171,9 @@ impl TableView {
     pub fn reload(&mut self, text: &str, revision: u64) {
         // Um CSV que agora tem outro separador continua com o de antes: o arquivo não muda de formato sozinho.
         self.table = Table::parse(text, self.format, self.header);
+        if let Some(columns) = self.fixed.as_ref().filter(|_| self.table.columns.is_empty()) {
+            self.table.columns = columns.clone();
+        }
         self.text = text.to_string();
         self.revision = revision;
         self.widths = self.measure();
@@ -278,6 +292,14 @@ impl TableView {
     pub fn update(&mut self, msg: Msg) -> Action {
         if !matches!(msg, Msg::Scrolled { .. } | Msg::EditInput(_)) {
             self.error = None;
+        }
+        if self.fixed.is_some()
+            && matches!(
+                msg,
+                Msg::StartEdit(..) | Msg::AddRow | Msg::DeleteRows | Msg::AddColumn | Msg::DeleteColumn | Msg::ToggleHeader(_) | Msg::ShowText
+            )
+        {
+            return Action::None;
         }
         match msg {
             Msg::Scrolled { x, y, height } => {
@@ -461,7 +483,7 @@ impl TableView {
     }
 
     fn start_edit(&mut self, row: RowRef, col: usize) -> Action {
-        if col >= self.table.columns.len() {
+        if col >= self.table.columns.len() || self.fixed.is_some() {
             return Action::None;
         }
         self.selected = Some((row, col));
@@ -561,7 +583,7 @@ impl TableView {
 
     /// O cabeçalho tem nomes para mudar: CSV/TSV com cabeçalho, ou JSONL (as chaves).
     fn renames(&self) -> bool {
-        self.table.header.is_some() || matches!(self.format, Format::Jsonl)
+        self.fixed.is_none() && (self.table.header.is_some() || matches!(self.format, Format::Jsonl))
     }
 
     /// As teclas que a tabela quer quando a aba está focada.
@@ -603,27 +625,27 @@ impl TableView {
         if let Some((a, b, _)) = self.rows {
             info.push_str(&format!(" · {}", fl!("table-rows-picked", count = (a.abs_diff(b) + 1))));
         }
-        let mut bar = row![
-            button(text(fl!("table-show-text")).size(size * 0.9)).style(button::secondary).on_press(Msg::ShowText),
-            text_input(&fl!("table-filter"), &self.filter).on_input(Msg::Filter).size(size * 0.9).width(Length::Fixed(220.0)),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center);
+        let editable = self.fixed.is_none();
+        let mut bar = row![].spacing(10).align_y(Alignment::Center);
+        if editable {
+            bar = bar.push(button(text(fl!("table-show-text")).size(size * 0.9)).style(button::secondary).on_press(Msg::ShowText));
+        }
+        bar = bar.push(text_input(&fl!("table-filter"), &self.filter).on_input(Msg::Filter).size(size * 0.9).width(Length::Fixed(220.0)));
         if !matches!(self.format, Format::Jsonl) {
             bar = bar.push(checkbox(self.header).label(fl!("table-header-row")).text_size(size * 0.85).size(size * 0.9).on_toggle(Msg::ToggleHeader));
         }
         // Linhas e colunas: agem na célula escolhida (ou nas linhas escolhidas pelo número).
         let small = |label: String, msg: Option<Msg>| button(text(label).size(size * 0.85)).style(button::secondary).padding([2, 8]).on_press_maybe(msg);
         let has_rows = self.rows.is_some() || self.selected_row().is_some();
-        bar = bar.push(
+        bar = bar.push(editable.then(|| {
             row![
                 small(fl!("table-add-row"), Some(Msg::AddRow)),
                 small(fl!("table-delete-rows"), has_rows.then_some(Msg::DeleteRows)),
                 small(fl!("table-add-column"), Some(Msg::AddColumn)),
                 small(fl!("table-delete-column"), self.selected.is_some().then_some(Msg::DeleteColumn)),
             ]
-            .spacing(4),
-        );
+            .spacing(4)
+        }));
         bar = bar.push(text(info).size(size * 0.85).color(muted));
         if let Some(e) = &self.error {
             bar = bar.push(text(e.clone()).size(size * 0.85).color(palette.danger.base.color));

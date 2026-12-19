@@ -138,6 +138,31 @@ pub enum CoreEvent {
     /// As abas do editor desta extensão que estão na tela (as duas com o editor dividido) e a que tem o foco, se
     /// for uma delas. Chega quando muda. Só o dono recebe.
     EditorTabs { shown: Vec<u64>, active: Option<u64> },
+    /// Resposta de [`Context::read_editor`]. Só quem pediu recebe.
+    EditorText(EditorText),
+    /// Um texto fixo da extensão `source` na barra de status (ver [`Context::status_item`]); `None` tira.
+    StatusItem { source: String, item: Option<StatusItem> },
+}
+
+/// O editor ativo na hora do pedido.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditorText {
+    /// `None`: ainda sem arquivo.
+    pub path: Option<PathBuf>,
+    pub text: Arc<str>,
+    /// Linha e coluna do cursor, começando em 1 (coluna em caracteres).
+    pub line: usize,
+    pub column: usize,
+    pub selection: Option<String>,
+}
+
+/// Texto de uma extensão na barra de status. Clicar roda `command`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusItem {
+    pub icon: icons::Icon,
+    pub text: String,
+    pub tip: String,
+    pub command: String,
 }
 
 /// O que uma lista de lugares ([`CoreEvent::Locations`]) mostra.
@@ -289,6 +314,10 @@ pub enum Request {
     EditorTab(EditorTab),
     /// Tira a aba `key` desta extensão do editor.
     CloseEditorTab { key: u64 },
+    /// Quer o texto, o cursor e a seleção do editor ativo (ver [`Context::read_editor`]).
+    ReadEditor,
+    /// Repassa [`CoreEvent::StatusItem`].
+    StatusItem(Option<StatusItem>),
 }
 
 /// Uma aba do editor que não é um arquivo: a extensão a desenha em [`Extension::tab_view`] (RFC 0024: o terminal na
@@ -557,6 +586,17 @@ impl<'a> Context<'a> {
     /// Tira do editor a aba `key` desta extensão.
     pub fn close_editor_tab(&mut self, key: u64) {
         self.requests.push(Request::CloseEditorTab { key });
+    }
+
+    /// Pede o texto, o cursor e a seleção do editor ativo agora, para um comando que age neles. A resposta chega em
+    /// [`CoreEvent::EditorText`], e o teclado continua no editor. Sem um editor de texto na frente, não há resposta.
+    pub fn read_editor(&mut self) {
+        self.requests.push(Request::ReadEditor);
+    }
+
+    /// Mostra um texto fixo na barra de status (um por extensão), ou tira o que havia.
+    pub fn status_item(&mut self, item: Option<StatusItem>) {
+        self.requests.push(Request::StatusItem(item));
     }
 
     pub fn into_requests(self) -> Vec<Request> {
