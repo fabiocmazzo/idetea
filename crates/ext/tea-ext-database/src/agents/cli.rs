@@ -326,7 +326,7 @@ mod tests {
         let c = &v["connection"];
         assert_eq!((&c["host"], &c["port"], &c["tls"], &c["user"]), (&json!("db.com"), &json!(6000), &json!("verify"), &json!("ana")));
         let v = ask(&["add", "x", "--path", "dados/x.db"]).unwrap();
-        assert_eq!(v["connection"], json!({ "kind": "sqlite", "path": "/p/dados/x.db" }));
+        assert_eq!(v["connection"], json!({ "kind": "sqlite", "path": Path::new("/p").join("dados/x.db") }));
         assert_eq!(ask(&["add", "x", "--user", "a"]).unwrap()["connection"]["tls"], "off");
     }
 
