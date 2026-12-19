@@ -122,3 +122,71 @@ database-danger-more = … 还有 { $count } 行
 database-error-closed = 结果已关闭。请重新运行以查看更多。
 database-error-params = 该语句含有参数（$1、?）。请将其替换为值。
 database-error-lost = 与服务器的连接已断开。请重试以重新连接。
+## Agentes (entrega 1c)
+database-agents = 智能体
+database-agents-off = 关闭
+database-agents-ask = 询问
+database-agents-read = 允许读取
+database-agents-off-hint = 智能体看不到此连接。
+database-agents-ask-hint = 每次查询都需要您批准。结果会发送给智能体及其提供商。
+database-agents-read-hint = 读取查询会直接运行，结果会发送给智能体及其提供商。最安全的做法是使用只读的数据库用户。
+database-agents-read-writes-hint = 仅在开启只读时有效。在此连接中，每次查询仍需要您批准。
+database-form-proposed = 由 { $who } 提议。输入密码前请检查地址。
+database-agent-notify = { $who } 请求访问数据库：{ $name }
+database-agent-wants-query = { $who } 想查询 { $name }
+database-agent-wants-write = { $who } 想写入 { $name }
+database-agent-wants-schema = { $who } 想查看 { $name } 的表
+database-agent-wants-add = { $who } 提议添加连接 { $name }
+database-agent-reason = 智能体给出的理由：{ $reason }
+database-agent-schema-note = 仅名称和类型，不含数据。对此连接有效，直到关闭 IDE。
+database-agent-query-note = 最多 { $count } 行会发送给智能体及其提供商。
+database-agent-write-note = 更改立即生效，IDE 无法撤销。
+database-agent-no-where = 没有 WHERE：会更改所有行。
+database-agent-drop = 会删除数据库中的数据或结构。
+database-agent-allow = 允许
+database-agent-refuse = 拒绝
+database-agent-review = 检查…
+database-agent-running = { $who } 正在查询 { $name }…
+database-agent-log = 智能体的查询
+database-agent-copy-sql = 复制 SQL
+database-agent-clear-log = 清空列表
+database-agent-failed = 错误
+database-agent-was-refused = 已拒绝
+database-ago-now = 刚刚
+database-ago-minutes = { $n } 分钟前
+database-ago-hours = { $n } 小时前
+database-ago-days = { $n } 天前
+database-agent-unknown = 没有供智能体使用的连接 "{ $name }"。查看列表：idetea db list
+database-agent-read-only = "{ $name }" 为只读。只有用户可以更改。
+database-agent-exists = 已有名为 "{ $name }" 的连接。
+database-agent-refused = 用户已拒绝。
+database-agent-cancelled = 用户已取消。
+database-agent-saved = 连接已保存。
+database-agent-no-table = 没有表 "{ $table }"。
+database-agent-many-tables = 有多个匹配；请指定架构：{ $tables }
+database-agent-too-long = 查询超过 { $seconds } 秒，已取消。
+database-agent-too-big = 请求过大
+database-agent-invalid = 请求无效：{ $error }
+db-bad-arg = idetea db：无效参数：{ $arg }
+db-missing = idetea db：缺少 { $what }
+db-url-password = idetea db：URL 中含有密码。请将其删除：密码由用户在 IDE 中输入。
+db-waiting = idetea db：正在等待 IDE。如有询问，由用户在数据库面板中批准。
+db-no-ide = idetea db：{ $root } 中没有 IDE 响应。请在 IDE 中打开此项目，并启用数据库扩展。
+db-timeout = idetea db：未及时得到响应；请求已撤回。
+db-lost = idetea db：IDE 在响应前已关闭。
+db-more = idetea db：仅前 { $count } 行；还有更多（使用 --limit，或在 SQL 中筛选）
+db-usage =
+    用法：idetea db <命令>。必须在 IDE 中打开该项目；除非用户已允许该连接，否则每次查询都需要用户批准。
+
+      list
+          连接列表，每行一个（JSON）：name、kind、read_only 和 access
+      schema <connection> [table]
+          表的列表，或某个表的列、键和索引
+      query <connection> <sql|-> [--limit N] [--format jsonl|csv|tsv] [--max-time 60] [--write]
+          运行一条语句并输出行（JSONL；最多 200 行，或用 --limit 设置，上限 10000）。- 从标准输入读取 SQL。没有 --write 时不会保存任何更改
+      add <name> --kind postgres|mysql|sqlite [--host H] [--port N] [--database D] [--user U]
+          --tls verify|unverified|off, --ca file.pem, --password-env VAR; --path file.db; --url URL
+          提议一个连接；由用户检查、输入密码并保存
+
+    通用：--reason "原因"（用户会看到）、--source <请求者>、--timeout <秒>（600）
+    退出码：0 成功，1 数据库错误，2 请求无效，3 IDE 未打开，4 无响应，5 被用户拒绝或取消，6 IDE 中途关闭

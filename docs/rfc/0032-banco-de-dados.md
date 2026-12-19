@@ -1,7 +1,7 @@
 # RFC 0032 — Banco de dados: consultar sem sair da IDE, com drivers sob demanda
 
 - **Status:** direção aprovada no painel em 2026-12-18 (ver [Decisões](#decisões)). Protótipo do
-  `db-host` feito (ver [Andamento](#andamento)); nada na IDE ainda.
+  `db-host` feito (ver [Andamento](#andamento)). Etapa 1 feita: entregas 1a, 1b e 1c.
 - **Origem:** pedido em 2026-12-18: conexão com banco de dados no estilo do DataGrip, começando por alguns bancos
   relacionais, e a possibilidade de baixar drivers sob demanda.
 - **Revê:** a seção "Banco de dados (fora)" da [RFC 0020](0020-tabelas.md).
@@ -282,6 +282,25 @@ O acesso dos agentes ainda não aparece no formulário: entra com a entrega 1c, 
 
 Ficou de fora: rodar o arquivo inteiro e transações abertas entre instruções. Com escrita ligada, cada instrução vale na
 hora.
+
+**2026-12-19: entrega 1c.**
+
+- **`idetea db list`, `schema`, `query` e `add`**, por arquivos em `.idetea/db/`, apagados assim que servem. A resposta só
+  pode ser lida pelo usuário do sistema. Um pedido precisa dar sinal de vida: um arquivo esquecido, ou que veio dentro de
+  um repositório clonado, nunca é atendido.
+- **A aprovação fica no painel Banco de dados**, com o SQL inteiro, e não num diálogo: o pedido chega enquanto você
+  digita, e um Enter não pode aprová-lo. Caracteres invisíveis ou que mudam a ordem do texto aparecem como códigos.
+- **Somente leitura sempre**, até numa conexão aberta para escrita. Para gravar, o agente usa `--write`, e cada gravação
+  espera a sua aprovação. Numa conexão em somente leitura, `--write` é recusado sem perguntar.
+- **Um processo por pedido**, que fecha no fim, com 60 s de limite (`--max-time` até uma hora). Se o agente desiste, a
+  consulta é cancelada no servidor.
+- **"Liberado para leitura"** só vale com a conexão em somente leitura; com escrita ligada, volta a perguntar.
+- **O acesso protege do agente que segue as regras.** Ele roda com o seu usuário do sistema: um agente mal-intencionado
+  com um shell livre poderia editar o `connections.toml` ou chamar outro cliente de banco. A garantia é um usuário do
+  banco com pouco acesso, e o controle de permissões do próprio agente.
+- **As instruções** entram no `AGENTS.md`/`CLAUDE.md` num bloco separado, só com a extensão ligada.
+
+Ficou de fora: o agente propor mudar ou apagar uma conexão que já existe. Só criar.
 
 ## Fontes
 

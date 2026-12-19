@@ -13,6 +13,31 @@ const CLAUDE_IMPORT: &str = "@AGENTS.md\n";
 /// usuário, então não depende do idioma da IDE.
 pub const INSTRUCTIONS: &str = include_str!("../agents/instructions.md");
 
+/// Os comandos `idetea db` (RFC 0032), num bloco à parte: entra só com a extensão de banco de dados ligada, e assim não
+/// muda a versão das instruções de quem não a usa.
+pub const DATABASE: &str = include_str!("../agents/database.md");
+const DATABASE_BEGIN: &str = "<!-- idetea-db:begin (IDE TEA: database extension; edit outside these markers) -->";
+const DATABASE_PREFIX: &str = "<!-- idetea-db:begin";
+const DATABASE_END: &str = "<!-- idetea-db:end -->";
+
+/// A extensão de banco de dados está ligada neste projeto?
+pub fn database_on(root: &Path) -> bool {
+    let global = tea_core::config::global_config_path();
+    let project = tea_core::config::project_config_path(root);
+    tea_core::config::Config::load(global.as_deref(), Some(&project)).extension("database").enabled
+}
+
+/// O arquivo com o bloco dos bancos de dados em dia.
+fn merge_database(existing: &str) -> String {
+    let block = format!("{DATABASE_BEGIN}\n{}\n{DATABASE_END}", DATABASE.replace("\r\n", "\n").trim_end());
+    if let Some(b) = existing.find(DATABASE_PREFIX)
+        && let Some(e) = existing[b..].find(DATABASE_END).map(|e| b + e)
+    {
+        return format!("{}{block}{}", &existing[..b], &existing[e + DATABASE_END.len()..]);
+    }
+    format!("{}\n\n{block}\n", existing.trim_end())
+}
+
 /// As versões que esta IDE já teve (`agents/versions.txt`, a última é a atual).
 const VERSIONS: &str = include_str!("../agents/versions.txt");
 
@@ -105,8 +130,10 @@ pub struct Change {
 /// O que gravar no projeto: os `AGENTS.md`/`CLAUDE.md` que existirem (um symlink para o outro conta uma vez; um
 /// `CLAUDE.md` que já importa o `AGENTS.md` com `@AGENTS.md` fica de fora). Sem nenhum dos dois: um `AGENTS.md`
 /// novo com o texto e um `CLAUDE.md` novo que só importa o `AGENTS.md` (o Claude Code lê o `CLAUDE.md`; os outros
-/// agentes, o `AGENTS.md`). Arquivos que já estão com o texto atual não entram.
-pub fn plan(root: &Path, text: &str) -> std::io::Result<Vec<Change>> {
+/// agentes, o `AGENTS.md`). Arquivos que já estão com o texto atual não entram. `database`: com o bloco dos bancos de dados;
+/// sem, um que já exista fica como está.
+pub fn plan(root: &Path, text: &str, database: bool) -> std::io::Result<Vec<Change>> {
+    let merge = |existing: &str, text: &str| if database { merge_database(&merge(existing, text)) } else { merge(existing, text) };
     let real_root = root.canonicalize()?;
     let agents = root.join("AGENTS.md");
     let mut seen: Vec<PathBuf> = Vec::new();
@@ -182,19 +209,19 @@ mod tests {
     fn plan_picks_the_right_files() {
         let root = tmp_root("plan");
         // Nada: cria o AGENTS.md com o texto e um CLAUDE.md que só importa o AGENTS.md.
-        let p = plan(&root, "t").unwrap();
+        let p = plan(&root, "t", false).unwrap();
         let names: Vec<(&str, bool)> = p.iter().map(|c| (c.name.as_str(), c.new)).collect();
         assert_eq!(names, [("AGENTS.md", true), ("CLAUDE.md", true)]);
         apply(&p).unwrap();
         assert_eq!(std::fs::read_to_string(root.join("CLAUDE.md")).unwrap(), "@AGENTS.md\n");
-        assert!(plan(&root, "t").unwrap().is_empty(), "já atualizado (o CLAUDE.md importa o AGENTS.md)");
+        assert!(plan(&root, "t", false).unwrap().is_empty(), "já atualizado (o CLAUDE.md importa o AGENTS.md)");
 
         // CLAUDE.md que importa o AGENTS.md: fica de fora. Sem o import: entra.
         std::fs::write(root.join("CLAUDE.md"), "@AGENTS.md\n").unwrap();
-        let p = plan(&root, "t2").unwrap();
+        let p = plan(&root, "t2", false).unwrap();
         assert_eq!(p.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["AGENTS.md"]);
         std::fs::write(root.join("CLAUDE.md"), "# Claude\n").unwrap();
-        let p = plan(&root, "t2").unwrap();
+        let p = plan(&root, "t2", false).unwrap();
         assert_eq!(p.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["AGENTS.md", "CLAUDE.md"]);
 
         // AGENTS.md é symlink para o CLAUDE.md: conta uma vez, e continua symlink depois de gravar.
@@ -202,12 +229,29 @@ mod tests {
         {
             std::fs::remove_file(root.join("AGENTS.md")).unwrap();
             std::os::unix::fs::symlink("CLAUDE.md", root.join("AGENTS.md")).unwrap();
-            let p = plan(&root, "t3").unwrap();
+            let p = plan(&root, "t3", false).unwrap();
             assert_eq!(p.len(), 1);
             apply(&p).unwrap();
             assert!(std::fs::symlink_metadata(root.join("AGENTS.md")).unwrap().file_type().is_symlink());
             assert!(std::fs::read_to_string(root.join("CLAUDE.md")).unwrap().contains("t3"));
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_database_block_is_separate() {
+        let root = tmp_root("banco");
+        apply(&plan(&root, INSTRUCTIONS, true).unwrap()).unwrap();
+        let text = std::fs::read_to_string(root.join("AGENTS.md")).unwrap();
+        assert!(text.contains("idetea db query") && text.ends_with(&format!("{DATABASE_END}\n")));
+        assert!(stale(&root, &version(INSTRUCTIONS)).is_empty(), "não muda a versão das instruções");
+        assert!(plan(&root, INSTRUCTIONS, true).unwrap().is_empty());
+        // Quem tem a extensão desligada não tira o bloco de quem usa.
+        assert!(plan(&root, INSTRUCTIONS, false).unwrap().is_empty());
+        std::fs::write(root.join("AGENTS.md"), text.replace("idetea db query", "velho") + "\n## Meu\n").unwrap();
+        apply(&plan(&root, INSTRUCTIONS, true).unwrap()).unwrap();
+        let again = std::fs::read_to_string(root.join("AGENTS.md")).unwrap();
+        assert_eq!(again, text + "\n## Meu\n");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -236,13 +280,13 @@ mod tests {
 
         // Uma versão velha que esta IDE conhece: troca sem aviso.
         std::fs::write(root.join("AGENTS.md"), block("60bfcf4d")).unwrap();
-        assert_eq!(plan(&root, INSTRUCTIONS).unwrap()[0].newer, None);
+        assert_eq!(plan(&root, INSTRUCTIONS, false).unwrap()[0].newer, None);
         // Sem a linha de versão (bloco antigo): também.
         std::fs::write(root.join("AGENTS.md"), format!("{BEGIN}\nvelho\n{END}\n")).unwrap();
-        assert_eq!(plan(&root, INSTRUCTIONS).unwrap()[0].newer, None);
+        assert_eq!(plan(&root, INSTRUCTIONS, false).unwrap()[0].newer, None);
         // Uma versão que ela não conhece: de uma IDE mais nova.
         std::fs::write(root.join("AGENTS.md"), block("ffff0000")).unwrap();
-        assert_eq!(plan(&root, INSTRUCTIONS).unwrap()[0].newer.as_deref(), Some("ffff0000"));
+        assert_eq!(plan(&root, INSTRUCTIONS, false).unwrap()[0].newer.as_deref(), Some("ffff0000"));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -252,5 +296,6 @@ mod tests {
         let docs = include_str!("../../../../docs/interfaces/agentes.md").replace("\r\n", "\n");
         let instructions = INSTRUCTIONS.replace("\r\n", "\n");
         assert!(docs.contains(&instructions), "atualize docs/interfaces/agentes.md junto com agents/instructions.md");
+        assert!(docs.contains(&DATABASE.replace("\r\n", "\n")), "atualize docs/interfaces/agentes.md junto com agents/database.md");
     }
 }

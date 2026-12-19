@@ -190,6 +190,13 @@ Off by default: turn on **database** in Settings, Extensions. Design and limits:
   give a `.pem` with your own authority.
 - **Read only** is the default for a new connection. It avoids mistakes; for a guarantee, use a database user that can
   only read. The IDE never connects on its own.
+- **Agents can query too**, with `idetea db list`, `schema`, `query` and `add`. They never see a password. Each
+  connection has its own access, which only you change: **off** (agents do not know it exists), **ask** (the default:
+  each query waits in the Database panel, with the whole SQL, until you allow it) or **allowed to read** (only while the
+  connection is read-only). Queries are read-only unless the agent asks to write, and that always needs your approval.
+  Rows go to the agent and its provider. The panel lists what agents queried: the SQL, never the data.
+- `idetea db add` only proposes a connection: you review it in the form, type the password and save. After turning the
+  extension on, run "Interfaces: teach this project's agents" again to add these commands to the instructions.
 
 ## Working with agents
 

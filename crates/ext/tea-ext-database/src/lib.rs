@@ -9,6 +9,7 @@ macro_rules! fl {
     ($($t:tt)*) => { tea_core::i18n::fl!(crate::LOADER, $($t)*) };
 }
 
+mod agents;
 mod client;
 mod connection;
 mod form;
@@ -43,6 +44,7 @@ use session::{Event, Reply, Session};
 use tree::{Load, Tree};
 
 /// O corpo do `idetea db-host`.
+pub use agents::cli::run as run_cli;
 pub use tea_db_host::run as run_host;
 
 const PANEL: PanelId = PanelId("database");
@@ -94,6 +96,7 @@ pub enum Message {
     SaveTo { name: String, run: u64, format: results::Format, path: PathBuf },
     CancelLate { name: String, run: u64 },
     Tick,
+    Agent(agents::panel::Msg),
 }
 
 /// Para que serve um processo.
@@ -161,6 +164,7 @@ pub struct DatabaseExtension {
     font: tea_core::fonts::CodeFont,
     font_size: f32,
     root: PathBuf,
+    agents: agents::panel::Agents,
 }
 
 /// Uma mensagem depois de um tempo.
@@ -280,6 +284,7 @@ impl DatabaseExtension {
     }
 
     fn replace_form(&mut self, form: Form, ctx: &mut Context) -> Task<Message> {
+        self.drop_form(false);
         self.form = Some(form);
         self.form_active = true;
         self.show_form_tab(ctx);
@@ -299,8 +304,15 @@ impl DatabaseExtension {
         });
     }
 
+    /// Larga o formulário. Se era o pedido de um agente, ele fica sabendo.
+    fn drop_form(&mut self, saved: bool) {
+        if let Some(id) = self.form.take().as_ref().and_then(Form::agent) {
+            self.agent_form_closed(id, saved);
+        }
+    }
+
     fn close_form(&mut self, ctx: &mut Context) {
-        self.form = None;
+        self.drop_form(false);
         self.form_active = false;
         ctx.close_editor_tab(FORM_TAB);
     }
@@ -702,6 +714,7 @@ impl DatabaseExtension {
     /// A conexão mudou, ou saiu (`new: None`): o que estava aberto era do endereço antigo.
     fn forget(&mut self, old: &str, new: Option<&str>) {
         self.disconnect(old);
+        self.agents.forget(old);
         self.trees.remove(old);
         if new != Some(old) {
             self.files.renamed(old, new);
@@ -793,6 +806,7 @@ impl DatabaseExtension {
 
     fn view_panel(&self) -> Element<'_, Message> {
         let mut out: Column<'_, Message> = column![].spacing(8).padding(12).width(Fill);
+        out = out.push(self.view_agent_requests().map(|e| e.map(Message::Agent)));
         if let Some(e) = &self.broken {
             out = out.push(text(fl!("database-error-file", error = e.clone())).size(12).style(text::danger).width(Fill));
             out = out.push(text(self.store.path().display().to_string()).size(11).style(text::secondary).width(Fill));
@@ -807,6 +821,7 @@ impl DatabaseExtension {
                 out = out.push(self.card(c));
             }
         }
+        out = out.push(self.view_agent_log().map(|e| e.map(Message::Agent)));
         tea_core::style::scrollable(out).height(Fill).into()
     }
 }
@@ -850,6 +865,7 @@ impl Extension for DatabaseExtension {
         });
         self.root = ctx.root().to_path_buf();
         self.files = Links::load(tea_core::os::project_state_file("database", ctx.root()));
+        self.agents.log = agents::log::Log::load(tea_core::os::project_state_file("database-agents", ctx.root()).map(|p| p.with_extension("jsonl")));
         self.reload();
         Task::none()
     }
@@ -986,6 +1002,7 @@ impl Extension for DatabaseExtension {
                         if let Some(old) = old {
                             self.forget(&old, Some(&name));
                         }
+                        self.drop_form(true);
                         self.close_form(ctx);
                         self.show_status(ctx);
                         ctx.show_panel(PANEL);
@@ -1081,6 +1098,7 @@ impl Extension for DatabaseExtension {
                     self.link_failed(id, &Problem::Code(codes::CANCELLED.into()));
                 }
             }
+            Message::Agent(msg) => return self.on_agent(msg, ctx),
             Message::Tick => {
                 self.ticking = false;
                 if self.results.iter().any(Run::busy) {
@@ -1105,7 +1123,14 @@ impl Extension for DatabaseExtension {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        if self.form.is_some() && self.form_active { form::tab_keys().map(Message::Form) } else { Subscription::none() }
+        let mut all = Vec::new();
+        if self.form.is_some() && self.form_active {
+            all.push(form::tab_keys().map(Message::Form));
+        }
+        if !self.root.as_os_str().is_empty() {
+            all.push(Subscription::run_with(self.root.clone(), agents::watch).map(|e| Message::Agent(agents::panel::Msg::Event(e))));
+        }
+        Subscription::batch(all)
     }
 }
 

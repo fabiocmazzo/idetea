@@ -340,3 +340,166 @@ fn the_status_bar_names_the_connection() {
     assert_eq!(item("/p/x.sql").unwrap().text, "Dev (escrita)");
     assert!(item("/p/x.rs").is_none());
 }
+
+// ---- Os pedidos dos agentes --------------------------------------------------
+
+mod agents_flow {
+    use super::*;
+    use crate::agents::{Event as Asked, Request as AgentRequest, panel::Msg as Agent, run::Done};
+    use connection::Access;
+
+    /// Uma extensão num projeto de verdade, para as respostas terem onde ficar.
+    fn project(name: &str, list: &[Connection]) -> DatabaseExtension {
+        let mut e = with(name, list);
+        e.root = e.store.path().parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(e.root.join(".idetea/db")).unwrap();
+        e
+    }
+
+    fn arrive(e: &mut DatabaseExtension, id: &str, fields: Value) -> Vec<Request> {
+        let mut v = json!({ "format": "idetea-db", "version": 1, "source": "codex" });
+        v.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        std::fs::write(e.root.join(format!(".idetea/db/{id}.json")), v.to_string()).unwrap();
+        let mut r: AgentRequest = serde_json::from_value(v).unwrap();
+        r.id = id.into();
+        send(e, Message::Agent(Agent::Event(Asked::New(Box::new(r)))))
+    }
+
+    fn query(e: &mut DatabaseExtension, id: &str, sql: &str, write: bool) -> Vec<Request> {
+        arrive(e, id, json!({ "op": "query", "connection": "dev", "sql": sql, "write": write, "limit": 200, "output": "jsonl", "max_time": 60 }))
+    }
+
+    /// A resposta que o agente leria.
+    fn answer(e: &DatabaseExtension, id: &str) -> Option<Value> {
+        serde_json::from_str(&std::fs::read_to_string(e.root.join(format!(".idetea/db/{id}.answer.json"))).ok()?).ok()
+    }
+
+    fn waiting(e: &DatabaseExtension, words: &str) -> bool {
+        simulator(e.view(PANEL)).find(words).is_ok()
+    }
+
+    fn asks(r: &[Request]) -> bool {
+        r.iter().any(|r| matches!(r, Request::PanelVisibility { id: PANEL, .. }))
+    }
+
+    #[test]
+    fn a_query_waits_for_the_person() {
+        let mut e = project("agente-pergunta", &[sqlite("dev")]);
+        let r = query(&mut e, "a", "select '\u{202e}x'", false);
+        assert!(!notes(&r).is_empty() && asks(&r));
+        assert!(waiting(&e, "codex quer consultar dev") && waiting(&e, "select '\\u{202e}x'"));
+        assert_eq!(answer(&e, "a"), None);
+        send(&mut e, Message::Agent(Agent::Refuse("a".into())));
+        assert_eq!(answer(&e, "a").unwrap()["code"], "refused");
+        assert!(!waiting(&e, "codex quer consultar dev"));
+        // O pedido recusado fica na lista, só com o SQL.
+        send(&mut e, Message::Agent(Agent::ToggleLog));
+        assert!(waiting(&e, "agora · dev · codex · recusada"));
+    }
+
+    #[test]
+    fn allowed_queries_run_read_only() {
+        let free = Connection { agents: Access::Read, ..sqlite("dev") };
+        let mut e = project("agente-livre", std::slice::from_ref(&free));
+        assert!(!asks(&query(&mut e, "a", "select 1", false)));
+        assert!(waiting(&e, "codex está consultando dev…"));
+        let done = Done { answer: agents::Answer { text: "{}\n".into(), rows: Some(1), ..Default::default() }, cancelled: false, connected: true };
+        send(&mut e, Message::Agent(Agent::Done { id: "a".into(), done }));
+        assert_eq!(answer(&e, "a").unwrap()["text"], "{}\n");
+        // Escrever numa conexão em somente leitura nem chega à pessoa.
+        assert!(!asks(&query(&mut e, "b", "delete from x", true)));
+        assert!(answer(&e, "b").unwrap()["error"].as_str().unwrap().contains("somente leitura"));
+        // Com escrita ligada, "liberado" volta a perguntar, até para ler.
+        let mut e = project("agente-escrita", &[Connection { read_only: false, ..free }]);
+        assert!(asks(&query(&mut e, "a", "select 1", false)));
+        assert!(asks(&query(&mut e, "b", "delete from x", true)));
+        assert!(waiting(&e, "codex quer ESCREVER em dev") && waiting(&e, "Sem WHERE: muda todas as linhas."));
+    }
+
+    #[test]
+    fn what_is_off_does_not_exist() {
+        let mut e = project("agente-off", &[Connection { agents: Access::Off, ..sqlite("dev") }, sqlite("outra")]);
+        arrive(&mut e, "a", json!({ "op": "list" }));
+        assert_eq!(answer(&e, "a").unwrap()["text"], "{\"access\":\"ask\",\"kind\":\"sqlite\",\"name\":\"outra\",\"read_only\":true}\n");
+        query(&mut e, "b", "select 1", false);
+        let off = answer(&e, "b").unwrap()["error"].as_str().unwrap().to_string();
+        assert!(off.contains("Não há conexão"));
+        // Desligada enquanto o pedido esperava: aprovar não vale mais.
+        let mut e = project("agente-desligou", &[sqlite("dev")]);
+        query(&mut e, "a", "select 1", false);
+        e.store.save(Some("dev"), &Connection { agents: Access::Off, ..sqlite("dev") }).unwrap();
+        e.reload();
+        send(&mut e, Message::Agent(Agent::Allow("a".into())));
+        assert_eq!(answer(&e, "a").unwrap()["code"], "invalid");
+    }
+
+    #[test]
+    fn the_schema_is_allowed_once() {
+        let mut e = project("agente-schema", &[sqlite("dev")]);
+        let ask = json!({ "op": "schema", "connection": "dev" });
+        assert!(asks(&arrive(&mut e, "a", ask.clone())));
+        send(&mut e, Message::Agent(Agent::Allow("a".into())));
+        assert!(!asks(&arrive(&mut e, "b", ask.clone())));
+        assert!(asks(&query(&mut e, "c", "select 1", false)), "ver os nomes não libera os dados");
+        // Editar a conexão desfaz a permissão.
+        e.forget("dev", Some("dev"));
+        assert!(asks(&arrive(&mut e, "d", ask)));
+    }
+
+    #[test]
+    fn a_typed_password_is_asked_in_the_request() {
+        let c = Connection { name: "dev".into(), host: "um".into(), user: "ana".into(), password: PasswordFrom::Ask, agents: Access::Read, ..Connection::default() };
+        let mut e = project("agente-senha", &[c]);
+        assert!(asks(&query(&mut e, "a", "select 1", false)));
+        send(&mut e, Message::Agent(Agent::Password("a".into(), Secret::new("x"))));
+        send(&mut e, Message::Agent(Agent::Allow("a".into())));
+        assert_eq!(e.passwords.len(), 1);
+        let done = Done { answer: agents::Answer::error("failed", "senha errada"), cancelled: false, connected: false };
+        send(&mut e, Message::Agent(Agent::Done { id: "a".into(), done }));
+        assert!(e.passwords.is_empty(), "uma senha errada não fica");
+    }
+
+    #[test]
+    fn save_stays_in_sight_in_a_short_window() {
+        let c = Connection { name: "dev".into(), host: "um".into(), user: "ana".into(), ..Connection::default() };
+        let mut e = project("formulario-baixo", &[c]);
+        send(&mut e, Message::Edit("dev".into()));
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), [700.0, 260.0], e.tab_view(FORM_TAB).unwrap());
+        ui.click("Salvar").unwrap();
+        assert!(ui.into_messages().any(|m| matches!(m, Message::Form(Msg::Save))));
+    }
+
+    #[test]
+    fn an_agent_that_leaves_takes_its_request() {
+        let mut e = project("agente-foi", &[sqlite("dev")]);
+        query(&mut e, "a", "select 1", false);
+        send(&mut e, Message::Agent(Agent::Event(Asked::Gone("a".into()))));
+        assert!(!waiting(&e, "codex quer consultar dev"));
+        let r = send(&mut e, Message::Agent(Agent::Allow("a".into())));
+        assert!(r.is_empty() && !waiting(&e, "codex está consultando dev…"));
+    }
+
+    #[test]
+    fn a_proposed_connection_goes_through_the_form() {
+        let mut e = project("agente-propoe", &[sqlite("dev")]);
+        let ask = |name: &str| json!({ "op": "add", "name": name, "connection": { "kind": "sqlite", "path": "/tmp/n.db", "read_only": false, "agents": "read" } });
+        arrive(&mut e, "a", ask("dev"));
+        assert_eq!(answer(&e, "a").unwrap()["code"], "invalid");
+        assert!(asks(&arrive(&mut e, "b", ask("nova"))) && e.form.is_none(), "o formulário não toma o teclado sozinho");
+        assert!(opened(&send(&mut e, Message::Agent(Agent::Review("b".into())))));
+        let c = e.form.as_ref().unwrap().connection();
+        assert!(c.read_only && c.agents == Access::Ask, "o agente não libera o próprio acesso");
+        assert!(simulator(e.tab_view(FORM_TAB).unwrap()).find("Proposta de codex. Confira o endereço antes de digitar a senha.").is_ok());
+        send(&mut e, Message::Form(Msg::Save));
+        let (run, result) = (e.run, save(&e.store, None, &c, &Secret::default()));
+        send(&mut e, Message::Saved { run, result });
+        assert_eq!(answer(&e, "b").unwrap()["code"], Value::Null);
+        assert!(e.find("nova").is_some() && !waiting(&e, "codex propõe a conexão nova"));
+        // Fechar sem salvar é recusar.
+        arrive(&mut e, "c", ask("mais"));
+        send(&mut e, Message::Agent(Agent::Review("c".into())));
+        send(&mut e, Message::Form(Msg::Cancel));
+        assert_eq!(answer(&e, "c").unwrap()["code"], "refused");
+        assert!(e.find("mais").is_none());
+    }
+}

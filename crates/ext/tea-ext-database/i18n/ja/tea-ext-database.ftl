@@ -122,3 +122,71 @@ database-danger-more = … ほか { $count } 行
 database-error-closed = 結果は閉じられました。続きを見るには、もう一度実行してください。
 database-error-params = この文にはパラメーター ($1, ?) があります。値に置き換えてください。
 database-error-lost = サーバーとの接続が切れました。もう一度試すと再接続します。
+## Agentes (entrega 1c)
+database-agents = エージェント
+database-agents-off = オフ
+database-agents-ask = 確認する
+database-agents-read = 読み取りを許可
+database-agents-off-hint = エージェントにはこの接続が見えません。
+database-agents-ask-hint = クエリごとに承認を待ちます。結果はエージェントとその提供元に送られます。
+database-agents-read-hint = 読み取りのクエリは確認なしで実行され、結果はエージェントとその提供元に送られます。読み取り専用のデータベースユーザーを使うのが最も安全です。
+database-agents-read-writes-hint = 読み取り専用がオンのときだけ有効です。この接続では、クエリごとに承認を待ちます。
+database-form-proposed = { $who } からの提案です。パスワードを入力する前に接続先を確認してください。
+database-agent-notify = { $who } がデータベースへのアクセスを求めています: { $name }
+database-agent-wants-query = { $who } が { $name } にクエリを実行しようとしています
+database-agent-wants-write = { $who } が { $name } に書き込もうとしています
+database-agent-wants-schema = { $who } が { $name } のテーブルを見ようとしています
+database-agent-wants-add = { $who } が接続 { $name } を提案しています
+database-agent-reason = エージェントによる理由: { $reason }
+database-agent-schema-note = 名前と型だけで、データは含みません。この接続では IDE を閉じるまで有効です。
+database-agent-query-note = 最大 { $count } 行がエージェントとその提供元に送られます。
+database-agent-write-note = 変更はすぐに反映され、IDE では元に戻せません。
+database-agent-no-where = WHERE がないため、すべての行が変更されます。
+database-agent-drop = データベースのデータや構造を削除します。
+database-agent-allow = 許可
+database-agent-refuse = 拒否
+database-agent-review = 確認…
+database-agent-running = { $who } が { $name } を処理中…
+database-agent-log = エージェントのクエリ
+database-agent-copy-sql = SQL をコピー
+database-agent-clear-log = 一覧を消去
+database-agent-failed = エラー
+database-agent-was-refused = 拒否
+database-ago-now = 今
+database-ago-minutes = { $n } 分前
+database-ago-hours = { $n } 時間前
+database-ago-days = { $n } 日前
+database-agent-unknown = エージェント用の接続 "{ $name }" はありません。一覧: idetea db list
+database-agent-read-only = "{ $name }" は読み取り専用です。変更できるのはユーザーだけです。
+database-agent-exists = "{ $name }" という名前の接続はすでにあります。
+database-agent-refused = ユーザーが拒否しました。
+database-agent-cancelled = ユーザーがキャンセルしました。
+database-agent-saved = 接続を保存しました。
+database-agent-no-table = テーブル "{ $table }" はありません。
+database-agent-many-tables = 複数あります。スキーマを指定してください: { $tables }
+database-agent-too-long = クエリが { $seconds } 秒を超えたため、キャンセルしました。
+database-agent-too-big = 要求が大きすぎます
+database-agent-invalid = 要求が無効です: { $error }
+db-bad-arg = idetea db: 無効な引数: { $arg }
+db-missing = idetea db: { $what } がありません
+db-url-password = idetea db: URL にパスワードが含まれています。削除してください。パスワードはユーザーが IDE で入力します。
+db-waiting = idetea db: IDE を待っています。確認が出た場合は、ユーザーがデータベース パネルで承認します。
+db-no-ide = idetea db: { $root } で応答する IDE がありません。このプロジェクトを IDE で開き、データベース拡張機能をオンにしてください。
+db-timeout = idetea db: 時間内に応答がなかったため、要求を取り下げました。
+db-lost = idetea db: 応答する前に IDE が閉じました。
+db-more = idetea db: 最初の { $count } 行だけです。続きがあります (--limit を使うか、SQL で絞り込んでください)
+db-usage =
+    使い方: idetea db <コマンド>。プロジェクトを IDE で開いておく必要があります。許可済みの接続を除き、クエリごとにユーザーが承認します。
+
+      list
+          接続を 1 行に 1 つ (JSON): name、kind、read_only、access
+      schema <connection> [table]
+          テーブルの一覧、または 1 つのテーブルの列、キー、インデックス
+      query <connection> <sql|-> [--limit N] [--format jsonl|csv|tsv] [--max-time 60] [--write]
+          文を 1 つ実行し、行を出力します (JSONL、最大 200 行、--limit で 10000 まで)。- は標準入力から SQL を読みます。--write がなければ何も保存されません
+      add <name> --kind postgres|mysql|sqlite [--host H] [--port N] [--database D] [--user U]
+          --tls verify|unverified|off, --ca file.pem, --password-env VAR; --path file.db; --url URL
+          接続を提案します。ユーザーが確認し、パスワードを入力して保存します
+
+    共通: --reason "理由" (ユーザーが読みます)、--source <要求元>、--timeout <秒> (600)
+    終了コード: 0 成功、1 データベースのエラー、2 無効な要求、3 IDE が開いていない、4 応答なし、5 ユーザーが拒否またはキャンセル、6 途中で IDE が閉じた

@@ -180,6 +180,17 @@ fn main() -> iced::Result {
                 std::process::exit(2);
             }
         }
+        cli::Cli::Db(args) => {
+            cli_language(&cwd);
+            #[cfg(feature = "ext-database")]
+            std::process::exit(tea_ext_database::run_cli(&args, &cwd));
+            #[cfg(not(feature = "ext-database"))]
+            {
+                let _ = args;
+                eprintln!("idetea: compilada sem a extensão de banco de dados (feature ext-database)");
+                std::process::exit(2);
+            }
+        }
         cli::Cli::Mascot(args) => {
             cli_language(&cwd);
             std::process::exit(mascot::run_cli(&args, &cwd));
@@ -4294,7 +4305,7 @@ impl App {
             return false;
         }
         use tea_ext_ui::teach;
-        teach::plan(&self.root, teach::INSTRUCTIONS).is_ok_and(|plan| !plan.is_empty() && plan.iter().all(|c| c.newer.is_none()))
+        teach::plan(&self.root, teach::INSTRUCTIONS, teach::database_on(&self.root)).is_ok_and(|plan| !plan.is_empty() && plan.iter().all(|c| c.newer.is_none()))
     }
 
     /// Sem a extensão Interfaces, não há instruções do painel para ensinar.
@@ -4312,7 +4323,7 @@ impl App {
     #[cfg(feature = "ext-ui")]
     fn teach_agents(&mut self) -> Task<Message> {
         use tea_ext_ui::teach;
-        let result = teach::plan(&self.root, teach::INSTRUCTIONS).and_then(|plan| teach::apply(&plan).map(|()| plan));
+        let result = teach::plan(&self.root, teach::INSTRUCTIONS, teach::database_on(&self.root)).and_then(|plan| teach::apply(&plan).map(|()| plan));
         match result {
             Ok(plan) => {
                 let mut tasks: Vec<Task<Message>> = plan.iter().map(|c| self.reload_from_disk(&c.path)).collect();
@@ -4365,7 +4376,7 @@ impl App {
     #[cfg(feature = "ext-ui")]
     fn agents_have_instructions(&self) -> bool {
         use tea_ext_ui::teach;
-        teach::plan(&self.root, teach::INSTRUCTIONS).is_ok_and(|plan| plan.iter().all(|c| c.newer.is_some()))
+        teach::plan(&self.root, teach::INSTRUCTIONS, false).is_ok_and(|plan| plan.iter().all(|c| c.newer.is_some()))
     }
 
     /// Sem a extensão Interfaces, não há painel para a mensagem apontar.
