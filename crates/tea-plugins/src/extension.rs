@@ -1,12 +1,14 @@
 //! Um plugin visto pela IDE: uma extensão como as de dentro, com o painel desenhado pelo `tea-declarative-ui`.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use iced::futures::channel::mpsc;
 use iced::widget::{column, text};
-use iced::{Element, Fill, Task, Theme};
+use iced::{Element, Fill, Subscription, Task, Theme};
 use tea_core::icons::Icon;
 use tea_core::{Context, CoreEvent, Extension, PanelId};
-use tea_declarative_ui::{Document, Limits, Rendered, State, UiMessage};
+use tea_declarative_ui::{Document, Limits, Media, MediaLimits, Rendered, State, UiMessage};
 
 use crate::manifest::Manifest;
 use crate::process;
@@ -17,6 +19,8 @@ pub enum Message {
     Ui(UiMessage),
     /// Terminou um `host.run`. `counted`: ocupava uma das vagas (os recusados não ocupam).
     RunDone(RunOutput, bool),
+    CheckMedia,
+    MediaReloaded(u64, Box<Media>),
 }
 
 pub struct PluginExtension {
@@ -37,7 +41,9 @@ pub struct PluginExtension {
     theme: Option<Theme>,
     /// O Markdown do painel, já lido.
     rendered: Rendered,
-    media: tea_declarative_ui::Media,
+    media: Media,
+    panel_revision: u64,
+    media_loading: bool,
 }
 
 fn leak(s: String) -> &'static str {
@@ -66,7 +72,9 @@ impl PluginExtension {
             running: 0,
             theme: None,
             rendered: Rendered::default(),
-            media: Default::default(),
+            media: Media::default(),
+            panel_revision: 0,
+            media_loading: false,
         }
     }
 
@@ -130,10 +138,12 @@ impl PluginExtension {
                     tea_declarative_ui::open_file(&self.root, &path, line.into(), column.into(), ctx);
                 }
                 HostRequest::SetPanel(json) => {
+                    self.panel_revision += 1;
+                    self.media_loading = false;
                     let doc = tea_declarative_ui::parse(json.as_bytes(), &Limits::default());
                     // Imagens e sprites vêm da pasta do projeto, com os mesmos limites da UI dos agentes.
                     self.media = match &doc {
-                        Ok(d) => tea_declarative_ui::Media::load(&self.root, d, &tea_declarative_ui::MediaLimits::default()),
+                        Ok(d) => Media::load(&self.root, d, &MediaLimits::default()),
                         Err(_) => Default::default(),
                     };
                     if let Ok(d) = &doc {
@@ -167,6 +177,20 @@ impl PluginExtension {
         self.apply(result, ctx)
     }
 
+    fn check_media(&mut self) -> Task<Message> {
+        let Some(Ok(doc)) = &self.doc else { return Task::none() };
+        if self.media_loading || !doc.image_paths().iter().any(|path| {
+            let stamp = std::fs::symlink_metadata(self.root.join(path)).ok().map(|m| (m.len(), m.modified().ok()));
+            stamp != self.media.file(path)
+        }) {
+            return Task::none();
+        }
+        self.media_loading = true;
+        let (root, doc, revision) = (self.root.clone(), doc.clone(), self.panel_revision);
+        Task::perform(async move { Media::load(&root, &doc, &MediaLimits::default()) },
+            move |media| Message::MediaReloaded(revision, Box::new(media)))
+    }
+
     fn relative(&self, path: &Path) -> String {
         path.strip_prefix(&self.root).unwrap_or(path).to_string_lossy().into_owned()
     }
@@ -176,6 +200,17 @@ fn log(id: &str, text: &str) {
     if std::env::var_os("IDETEA_PLUGIN_LOG").is_some() {
         eprintln!("[plugin {id}] {text}");
     }
+}
+
+fn media_ticks() -> mpsc::UnboundedReceiver<Message> {
+    let (tx, rx) = mpsc::unbounded();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(1));
+        if tx.unbounded_send(Message::CheckMedia).is_err() {
+            break;
+        }
+    });
+    rx
 }
 
 impl Extension for PluginExtension {
@@ -258,6 +293,13 @@ impl Extension for PluginExtension {
                 let result = instance.on_action(&UiAction { name, source, values });
                 return self.apply(result, ctx);
             }
+            Message::CheckMedia => return self.check_media(),
+            Message::MediaReloaded(revision, media) => {
+                if revision == self.panel_revision {
+                    self.media = *media;
+                    self.media_loading = false;
+                }
+            }
             Message::RunDone(out, counted) => {
                 if counted {
                     self.running = self.running.saturating_sub(1);
@@ -267,6 +309,14 @@ impl Extension for PluginExtension {
             }
         }
         Task::none()
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        if matches!(&self.doc, Some(Ok(doc)) if !doc.image_paths().is_empty()) {
+            Subscription::run(media_ticks)
+        } else {
+            Subscription::none()
+        }
     }
 
     fn view(&self, _panel: PanelId) -> Element<'_, Message> {
@@ -388,6 +438,19 @@ mod tests {
         assert!(!shows(&ext, "a.png: loading…"), "sem o aviso de mídia vazia");
         assert!(shows(&ext, "resto do painel"));
 
+        assert_eq!(iced::advanced::subscription::into_recipes(ext.subscription()).len(), 1);
+        assert_eq!(ext.update(Message::CheckMedia, &mut ctx).units(), 0);
+
+        std::fs::write(project.join("a.png"), b"changing").unwrap();
+        assert_ne!(ext.update(Message::CheckMedia, &mut ctx).units(), 0);
+        assert_eq!(ext.update(Message::CheckMedia, &mut ctx).units(), 0);
+        let Some(Ok(doc)) = &ext.doc else { panic!("painel inválido") };
+        let reloaded = Media::load(&project, doc, &MediaLimits::default());
+        let revision = ext.panel_revision;
+        let _ = ext.update(Message::MediaReloaded(revision, Box::new(reloaded.clone())), &mut ctx);
+        assert!(matches!(ext.media.picture("a.png"), Some(Err(_))));
+        assert_eq!(ext.update(Message::CheckMedia, &mut ctx).units(), 0);
+
         // Arquivo que falta: o erro no lugar da imagem, o resto do painel segue.
         let _ = ext.apply(Ok(vec![panel("falta.png")]), &mut ctx);
         assert!(matches!(ext.media.picture("falta.png"), Some(Err(_))));
@@ -397,6 +460,11 @@ mod tests {
         // Documento inválido: a mídia anterior é descartada.
         let _ = ext.apply(Ok(vec![HostRequest::SetPanel("{".into())]), &mut ctx);
         assert!(ext.media.picture("falta.png").is_none());
+        let _ = ext.update(Message::MediaReloaded(revision, Box::new(reloaded)), &mut ctx);
+        assert!(ext.media.picture("a.png").is_none());
+        let text_panel = r#"{"format":"idetea-ui","version":1,"components":[{"id":"t","component":"text","text":"resto do painel"}]}"#;
+        let _ = ext.apply(Ok(vec![HostRequest::SetPanel(text_panel.into())]), &mut ctx);
+        assert!(iced::advanced::subscription::into_recipes(ext.subscription()).is_empty());
         let _ = std::fs::remove_dir_all(&project);
     }
 }
