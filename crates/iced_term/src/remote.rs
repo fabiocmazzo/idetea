@@ -74,7 +74,8 @@ impl Write for Writer {
 
 /// The socket as alacritty's PTY. When the other side closes, epoll reports a hangup, and alacritty's loop never
 /// reads on a hangup (it waits for the child event a real PTY gets from SIGCHLD). So a second descriptor of the same
-/// socket stands for the child: whenever it is readable, `next_child_event` peeks to see whether the stream ended.
+/// socket stands for the child: whenever it is readable, `next_child_event` looks whether the stream ended. The last
+/// output may still be unread then: the loop must be created with `drain_on_exit`, which reads it.
 pub(crate) struct RemotePty {
     reader: UnixStream,
     writer: Writer,
@@ -93,9 +94,14 @@ impl RemotePty {
         })
     }
 
-    /// The stream ended (orderly or not), without taking any bytes from it.
+    /// The stream ended (orderly or not), without taking any bytes from it. A hangup is the end even with bytes left:
+    /// nothing else comes, and the loop does not read after it (waiting for them to be read would spin forever).
     fn ended(&self) -> bool {
         use std::os::fd::AsRawFd;
+        let mut poll = libc::pollfd { fd: self.child.as_raw_fd(), events: 0, revents: 0 };
+        if unsafe { libc::poll(&raw mut poll, 1, 0) } > 0 && poll.revents & libc::POLLHUP != 0 {
+            return true;
+        }
         let mut byte = 0u8;
         let got = unsafe {
             libc::recv(self.child.as_raw_fd(), (&raw mut byte).cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT)
@@ -199,6 +205,31 @@ mod tests {
             }
         }
         panic!("no Exit: {seen:?}");
+    }
+
+    /// A program that writes and ends at once: the connection is already closed when the loop first looks, with the
+    /// last output still unread. It must be shown, and the tab must end.
+    #[test]
+    fn the_last_output_is_shown_when_the_connection_is_already_closed() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        (&theirs).write_all(b"ultima linha\r\n").unwrap();
+        theirs.shutdown(std::net::Shutdown::Both).unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let settings = BackendSettings {
+            remote: Some(RemoteSlot::new(Remote { data: ours, pid: None, size: None, control: Box::new(Fake) })),
+            ..BackendSettings::default()
+        };
+        let backend = Backend::new(1, tx, settings).unwrap();
+        let end = Instant::now() + Duration::from_secs(5);
+        let mut seen = Vec::new();
+        while !seen.contains(&"Exit".to_string()) && Instant::now() < end {
+            match rx.try_recv() {
+                Ok(e) => seen.push(format!("{e:?}")),
+                Err(_) => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
+        assert!(seen.contains(&"ChildExit(7)".to_string()) && seen.contains(&"Exit".to_string()), "{seen:?}");
+        assert!(backend.text(100).contains("ultima linha"), "{}", backend.text(100));
     }
 
     /// A long preamble (a full-screen program replayed from the host) makes many events before anyone reads them:

@@ -231,7 +231,8 @@ impl Backend {
             Some(remote) => {
                 let pid = remote.pid;
                 let pty = crate::remote::RemotePty::new(remote)?;
-                let event_loop = EventLoop::new(term.clone(), event_proxy, pty, false, false)?;
+                // `drain_on_exit`: the connection may close with the last output still unread.
+                let event_loop = EventLoop::new(term.clone(), event_proxy, pty, true, false)?;
                 let notifier = Notifier(event_loop.channel());
                 let _ = event_loop.spawn();
                 (notifier, pid)
