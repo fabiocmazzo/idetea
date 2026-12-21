@@ -131,14 +131,14 @@ Repository im README nicht ab. Die Poster öffnen den Clip auf der Website, dort
 ## Installation
 
 **Linux, macOS und Windows, startklar.** Die aktuelle Version ist
-[v0.29.0](https://github.com/fabiocmazzo/idetea/releases/tag/v0.29.0).
+[v0.29.1](https://github.com/fabiocmazzo/idetea/releases/tag/v0.29.1).
 `SHA256SUMS` auf dieser Seite enthält die Prüfsummen. Ändern Sie `VERSION`, wenn eine neuere erscheint, oder wählen Sie
 die Datei unter [Releases](https://github.com/fabiocmazzo/idetea/releases).
 
 **Linux (x86_64).** Entpacken und `install.sh` ausführen. Das Skript legt `idetea` nach `~/.local/bin` und ins Anwendungsmenü:
 
 ```sh
-VERSION=0.29.0
+VERSION=0.29.1
 curl -fsSL -O "https://github.com/fabiocmazzo/idetea/releases/download/v${VERSION}/idetea-${VERSION}-x86_64-linux.tar.gz"
 tar -xzf idetea-${VERSION}-x86_64-linux.tar.gz
 cd idetea-${VERSION}-x86_64-linux
@@ -152,7 +152,7 @@ Für ARM verwenden Sie `idetea-${VERSION}-aarch64-linux.tar.gz`. Wenn Sie eine e
 **macOS (Apple Silicon).** Das Archiv enthält `IDE TEA.app`:
 
 ```sh
-VERSION=0.29.0
+VERSION=0.29.1
 curl -fsSL -O "https://github.com/fabiocmazzo/idetea/releases/download/v${VERSION}/idetea-${VERSION}-aarch64-macos.tar.gz"
 tar -xzf idetea-${VERSION}-aarch64-macos.tar.gz
 cd idetea-${VERSION}-aarch64-macos
@@ -167,13 +167,13 @@ Es gibt noch kein Paket für Intel-Macs.
 
 Am einfachsten über den [Microsoft Store](https://apps.microsoft.com/detail/9nt6zpn5mhdh), signiert und mit automatischen Updates. Ohne den Store:
 Laden Sie
-[IDE_TEA-0.29.0-x86_64-setup.exe](https://github.com/fabiocmazzo/idetea/releases/download/v0.29.0/IDE_TEA-0.29.0-x86_64-setup.exe)
+[IDE_TEA-0.29.1-x86_64-setup.exe](https://github.com/fabiocmazzo/idetea/releases/download/v0.29.1/IDE_TEA-0.29.1-x86_64-setup.exe)
 herunter und führen Sie es aus, oder entpacken Sie das portable
-[idetea-0.29.0-x86_64-windows.zip](https://github.com/fabiocmazzo/idetea/releases/download/v0.29.0/idetea-0.29.0-x86_64-windows.zip)
+[idetea-0.29.1-x86_64-windows.zip](https://github.com/fabiocmazzo/idetea/releases/download/v0.29.1/idetea-0.29.1-x86_64-windows.zip)
 (`idetea.exe` liegt darin). In PowerShell:
 
 ```powershell
-$Version = "0.29.0"
+$Version = "0.29.1"
 Invoke-WebRequest -Uri "https://github.com/fabiocmazzo/idetea/releases/download/v$Version/IDE_TEA-$Version-x86_64-setup.exe" -OutFile "IDE_TEA-$Version-x86_64-setup.exe"
 Start-Process ".\IDE_TEA-$Version-x86_64-setup.exe"
 ```
